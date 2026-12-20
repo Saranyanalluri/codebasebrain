@@ -1,6 +1,7 @@
 import ast
 import json
 from pathlib import Path
+from tokenize import open as open_python
 
 
 REPOSITORY_PATH = Path(
@@ -12,24 +13,23 @@ OUTPUT_PATH = Path(
 )
 
 
-def discover_symbols():
+def discover_symbols(repository_path=REPOSITORY_PATH):
 
     symbols = []
 
-    python_files = list(
-        REPOSITORY_PATH.rglob("*.py")
-    )
+    python_files = sorted(repository_path.rglob("*.py"))
 
     for file_path in python_files:
 
-        source_code = file_path.read_text(
-            encoding="utf-8"
-        )
+        if not file_path.resolve().is_relative_to(repository_path.resolve()):
+            continue
+        with open_python(file_path) as source_file:
+            source_code = source_file.read()
 
-        tree = ast.parse(source_code)
+        tree = ast.parse(source_code, filename=str(file_path))
 
         relative_path = file_path.relative_to(
-            REPOSITORY_PATH
+            repository_path
         )
 
         for node in tree.body:

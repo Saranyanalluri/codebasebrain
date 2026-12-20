@@ -1,59 +1,78 @@
+import hashlib
 import json
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+from zipfile import BadZipFile
 
 import numpy as np
-from sentence_transformers import SentenceTransformer
 
 from app.retrieval import RetrievalResult
 
 
 DOCUMENTS_PATH = Path("data/indexes/code_documents.json")
-EMBEDDINGS_PATH = Path(
-    "data/indexes/semantic_embeddings.npy"
-)
+MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
+MODEL_REVISION = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
+CACHE_FORMAT = 1
 
 
 class SemanticRetriever:
     def __init__(self, documents_path=DOCUMENTS_PATH):
-        with open(documents_path, "r", encoding="utf-8") as f:
-            self.documents = json.load(f)
+        from sentence_transformers import SentenceTransformer
+
+        documents_path = Path(documents_path)
+        source = documents_path.read_bytes()
+        self.documents = json.loads(source)
+        if not self.documents:
+            raise ValueError("The code document index is empty.")
 
         self.model = SentenceTransformer(
-            "sentence-transformers/all-MiniLM-L6-v2",
+            MODEL_NAME,
+            revision=MODEL_REVISION,
             device="cpu",
         )
+        cache_path = documents_path.with_suffix(".embeddings.npz")
+        fingerprint = f"{CACHE_FORMAT}:{MODEL_REVISION}:{hashlib.sha256(source).hexdigest()}"
+        shape = (len(self.documents), self.model.get_embedding_dimension())
+        self.embeddings = self._load_cache(cache_path, fingerprint, shape)
+        if self.embeddings is None:
+            texts = [self._build_search_text(document) for document in self.documents]
+            self.embeddings = self.model.encode(texts, normalize_embeddings=True)
+            self._save_cache(cache_path, fingerprint)
 
-        self.texts = [
-            self._build_search_text(document)
-            for document in self.documents
-        ]
-        
-        if EMBEDDINGS_PATH.exists():
+    @staticmethod
+    def _load_cache(path, fingerprint, shape):
+        try:
+            with np.load(path, allow_pickle=False) as cache:
+                if cache["fingerprint"].item() != fingerprint:
+                    return None
+                embeddings = cache["embeddings"]
+        except (OSError, ValueError, KeyError, EOFError, BadZipFile):
+            return None
 
-            self.embeddings = np.load(
-                EMBEDDINGS_PATH
-            )
+        if (
+            embeddings.shape == shape
+            and embeddings.dtype == np.float32
+            and np.isfinite(embeddings).all()
+        ):
+            return embeddings
+        return None
 
-            print(
-                "Loaded cached semantic embeddings."
-            )
-
-        else:
-
-            self.embeddings = self.model.encode(
-                self.texts,
-                normalize_embeddings=True,
-                show_progress_bar=True,
-            )
-
-            np.save(
-                EMBEDDINGS_PATH,
-                self.embeddings
-            )
-
-            print(
-                "Saved semantic embeddings to cache."
-            )
+    def _save_cache(self, path, fingerprint):
+        temporary_path = None
+        try:
+            with NamedTemporaryFile(dir=path.parent, delete=False) as temporary:
+                temporary_path = Path(temporary.name)
+                np.savez(temporary, fingerprint=fingerprint, embeddings=self.embeddings)
+            temporary_path.replace(path)
+        except OSError:
+            # The cache is optional on a read-only index or if another reader has it open.
+            pass
+        finally:
+            if temporary_path is not None:
+                try:
+                    temporary_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     def _build_search_text(self, document):
         return (

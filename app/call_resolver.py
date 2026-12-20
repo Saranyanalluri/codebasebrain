@@ -165,14 +165,10 @@ def build_method_lookup(symbols):
     return methods
 
 
-def build_inheritance_lookup():
-
-    with GRAPH_PATH.open(
-        "r",
-        encoding="utf-8"
-    ) as file:
-
-        graph = json.load(file)
+def build_inheritance_lookup(graph=None):
+    if graph is None:
+        with GRAPH_PATH.open("r", encoding="utf-8") as file:
+            graph = json.load(file)
 
     inheritance = {}
 
@@ -352,13 +348,11 @@ def resolve_self_call(
     )
 
 
-def analyze_repository():
+def analyze_repository(repository_path=REPOSITORY_PATH):
 
     all_calls = []
 
-    python_files = list(
-        REPOSITORY_PATH.rglob("*.py")
-    )
+    python_files = sorted(repository_path.rglob("*.py"))
 
     for file_path in python_files:
 

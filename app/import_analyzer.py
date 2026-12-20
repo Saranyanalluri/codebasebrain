@@ -95,13 +95,11 @@ def resolve_relative_import(
     return None
 
 
-def analyze_repository():
+def analyze_repository(repository_path=REPOSITORY_PATH):
 
     resolved = []
 
-    python_files = list(
-        REPOSITORY_PATH.rglob("*.py")
-    )
+    python_files = sorted(repository_path.rglob("*.py"))
 
     for file_path in python_files:
 
@@ -118,19 +116,19 @@ def analyze_repository():
                 item["level"]
             )
 
-            if target is None:
+            if target is None or not target.is_relative_to(repository_path):
                 continue
 
             resolved.append({
                 "source": str(
                     file_path.relative_to(
-                        REPOSITORY_PATH
+                        repository_path
                     )
                 ).replace("\\", "/"),
 
                 "target": str(
                     target.relative_to(
-                        REPOSITORY_PATH
+                        repository_path
                     )
                 ).replace("\\", "/"),
 

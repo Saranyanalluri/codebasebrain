@@ -1,0 +1,63 @@
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-codebasebrain}
+      MYSQL_USER: ${MYSQL_USER:-codebasebrain}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql -h 127.0.0.1 -u \"$$MYSQL_USER\" \"$$MYSQL_DATABASE\" -e 'SELECT 1'"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  api:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      CODEBASEBRAIN_STORAGE_BACKEND: mysql
+      CODEBASEBRAIN_DB_HOST: mysql
+      CODEBASEBRAIN_DB_PORT: 3306
+      CODEBASEBRAIN_DB_NAME: ${MYSQL_DATABASE:-codebasebrain}
+      CODEBASEBRAIN_DB_USER: ${MYSQL_USER:-codebasebrain}
+      CODEBASEBRAIN_DB_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      CODEBASEBRAIN_ALLOWED_HOSTS: ${CODEBASEBRAIN_ALLOWED_HOSTS:-127.0.0.1,localhost,api}
+      CODEBASEBRAIN_AUTH_ENABLED: ${CODEBASEBRAIN_AUTH_ENABLED:-false}
+      CODEBASEBRAIN_AUTH_SECRET: ${CODEBASEBRAIN_AUTH_SECRET:-}
+      CODEBASEBRAIN_DATA_DIR: /data/api
+      CODEBASEBRAIN_LOCAL_ROOT: /data/repositories
+    volumes:
+      - api_data:/data/api
+      - "${CODEBASEBRAIN_REPOSITORIES_DIR:-./data/repositories}:/data/repositories:ro"
+    ports:
+      - "127.0.0.1:${CODEBASEBRAIN_API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/ready', timeout=3).close()"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${CODEBASEBRAIN_UI_PORT:-5173}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  mysql_data:
+  api_data:

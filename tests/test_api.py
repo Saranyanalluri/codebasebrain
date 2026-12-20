@@ -1,0 +1,351 @@
+from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
+from pathlib import Path
+import stat
+import sys
+import tarfile
+from tempfile import TemporaryDirectory
+from threading import Barrier, Event
+import time
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+
+from app.api.engine import index_snapshot
+from app.api.errors import ApiProblem
+from app.api.ingestion import Ingestion, JobBudget, Snapshot
+from app.api.main import create_app
+from app.api.settings import Settings
+from app.api.storage import IndexFiles, JsonCatalog
+
+
+SOURCE = """def calculate(value):
+    if value >= 2:
+        return value * 3
+    return 0
+
+def process(value):
+    return calculate(value)
+"""
+API = "/api/v1"
+
+
+class ApiTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory())).resolve()
+        self.local_root = self.root / "sources"
+        self.local_root.mkdir()
+        self.write_source("example")
+
+    def write_source(self, name, source=SOURCE):
+        folder = self.local_root / name
+        folder.mkdir(exist_ok=True)
+        path = folder / "calculations.py"
+        path.write_text(source, encoding="utf-8")
+        return path
+
+    def settings(self, **options):
+        return Settings(
+            data_dir=self.root / "api", local_root=self.local_root, **options,
+        )
+
+    def client(self, **options):
+        return TestClient(create_app(self.settings(**options)), base_url="http://localhost")
+
+    def register(self, client, name="example"):
+        response = client.post(f"{API}/repositories", json={
+            "name": name, "source": {"kind": "local", "path": name},
+        })
+        self.assertEqual(response.status_code, 201, response.text)
+        return response.json()["id"]
+
+    def start(self, client, repo):
+        response = client.post(f"{API}/repositories/{repo}/jobs")
+        self.assertEqual(response.status_code, 202, response.text)
+        self.assertEqual(response.headers["location"], f"{API}/jobs/{response.json()['id']}")
+        return response.json()["id"]
+
+    def wait_for_job(self, client, job_id, expected_status="succeeded"):
+        deadline = time.monotonic() + 12
+        while time.monotonic() < deadline:
+            response = client.get(f"{API}/jobs/{job_id}")
+            self.assertEqual(response.status_code, 200, response.text)
+            job = response.json()
+            if job["status"] in {"succeeded", "failed", "cancelled"}:
+                self.assertEqual(job["status"], expected_status, job)
+                return job
+            time.sleep(0.03)
+        self.fail(f"Indexing job did not finish: {job_id}")
+
+    def test_complete_workflow_and_citation_integrity(self):
+        with self.client() as client:
+            self.assertEqual(client.get("/health").json(), {"status": "ok"})
+            self.assertEqual(client.get("/ready").json(), {"status": "ready"})
+            openapi = client.get("/openapi.json").json()
+            self.assertIn(f"{API}/repositories/{{repo_id}}/query", openapi["paths"])
+            self.assertEqual(client.get("/docs").status_code, 200)
+            repo = self.register(client)
+            repo_url = f"{API}/repositories/{repo}"
+            self.assertEqual(client.get(f"{API}/repositories").json()["total"], 1)
+            self.assertIsNone(client.get(repo_url).json()["active_index_job_id"])
+            response = client.post(f"{repo_url}/query", json={"question": "process"})
+            self.assertEqual(response.json()["error"]["code"], "index_required")
+
+            job = self.start(client, repo)
+            self.assertEqual(self.wait_for_job(client, job)["progress"], 100)
+            self.assertEqual(client.get(repo_url).json()["document_count"], 2)
+            self.assertEqual(client.get(f"{repo_url}/jobs").json()["total"], 1)
+            response = client.post(f"{repo_url}/query", json={
+                "question": "What does calculations.process do?", "top_k": 2,
+            })
+            self.assertEqual(response.status_code, 200, response.text)
+            query = response.json()
+            self.assertEqual(query["index_job_id"], job)
+            self.assertIn("RETURN calculate(value)", query["answer"])
+            citation = query["citations"][0]
+            self.assertEqual(query["primary_citation_document_id"], citation["document_id"])
+            self.assertEqual(citation["module_qualified_name"], "calculations.process")
+            self.assertEqual(citation["file"], "calculations.py")
+            self.assertEqual(citation["line"], 6)
+            self.assertEqual(citation["end_line"], 7)
+            self.assertEqual(citation["excerpt"], "\n".join(SOURCE.splitlines()[5:7]))
+            self.assertEqual(query["results"][0]["document_id"], citation["document_id"])
+            self.assertIn("bm25", query["results"][0]["sources"])
+
+            symbols = client.get(f"{repo_url}/symbols", params={"q": "process"}).json()
+            self.assertEqual(symbols["total"], 1)
+            self.assertEqual(symbols["items"][0]["symbol_id"], citation["symbol_id"])
+            source_url = f"{repo_url}/symbols/{citation['document_id']}/source"
+            self.assertEqual(client.get(source_url, params={"index_job_id": job}).json(), citation)
+            self.assertEqual(client.get(source_url, params={"index_job_id": str(uuid4())}).status_code, 409)
+            graph = client.get(f"{repo_url}/graph", params={"symbol_id": citation["symbol_id"]})
+            self.assertEqual(graph.status_code, 200, graph.text)
+            edge = graph.json()["edges"][0]
+            self.assertEqual((edge["source"], edge["type"]), (citation["symbol_id"], "CALLS"))
+            self.assertIn("calculate", edge["target"])
+
+            self.assertEqual(client.delete(repo_url).status_code, 204)
+            self.assertEqual(client.get(repo_url).status_code, 404)
+            self.assertEqual(client.get(f"{API}/jobs/{job}").status_code, 404)
+            self.assertTrue((self.local_root / "example/calculations.py").is_file())
+
+    def test_validation_missing_repositories_and_origin_protection(self):
+        cases = [
+            {"kind": "local", "path": "../outside"},
+            {"kind": "local", "path": "example/../outside"},
+            {"kind": "local", "path": "C:/outside"},
+            {"kind": "local", "path": "example\\folder"},
+            {"kind": "local", "path": "example/file:stream"},
+            {"kind": "github", "url": "https://github.com.example.org/team/repo"},
+            {"kind": "github", "url": "https://name@github.com/team/repo"},
+            {"kind": "github", "url": "file:///tmp/repository"},
+            {"kind": "github", "url": "https://github.com/team/repo?token=private"},
+        ]
+        with self.client(cors_origins=("http://localhost:5173",), max_request_bytes=256) as client:
+            for source in cases:
+                with self.subTest(source=source):
+                    rejected = client.post(f"{API}/repositories", json={"name": "test", "source": source})
+                    self.assertEqual(rejected.status_code, 422, rejected.text)
+                    self.assertEqual(rejected.json()["error"]["code"], "validation_error")
+                    self.assertNotIn("token=private", rejected.text)
+            nonexistent = client.post(f"{API}/repositories", json={
+                "name": "missing", "source": {"kind": "local", "path": "missing"},
+            })
+            self.assertEqual(nonexistent.status_code, 404)
+            self.assertEqual(nonexistent.json()["error"]["code"], "source_not_found")
+            self.assertEqual(client.get(f"{API}/repositories/{uuid4()}").status_code, 404)
+            self.assertEqual(client.get(f"{API}/repositories/invalid").status_code, 422)
+            self.assertEqual(client.get("/unknown").json()["error"]["code"], "route_not_found")
+            self.assertEqual(client.get("/health", headers={"Host": "example.org"}).status_code, 400)
+            self.assertEqual(client.post(f"{API}/repositories", json={},
+                                         headers={"Origin": "https://example.org"}).status_code, 403)
+            allowed = client.post(f"{API}/repositories", json={},
+                                  headers={"Origin": "http://localhost:5173"})
+            self.assertEqual(allowed.headers["access-control-allow-origin"], "http://localhost:5173")
+            self.assertEqual(client.post(f"{API}/repositories", content="{}").status_code, 415)
+            oversized = client.post(f"{API}/repositories", json={"name": "x" * 400})
+            self.assertEqual(oversized.status_code, 413)
+            repo = self.register(client)
+            validation = client.post(f"{API}/repositories/{repo}/query", json={"question": " ", "top_k": 11})
+            self.assertEqual(validation.status_code, 422)
+            self.assertEqual(len(validation.json()["error"]["details"]), 2)
+            self.assertEqual(client.get(f"{API}/repositories/{repo}/symbols", params={"limit": 101}).status_code, 422)
+
+    def test_failed_rebuild_keeps_previous_index_and_persists_across_restart(self):
+        with self.client() as client:
+            repo = self.register(client)
+            first = self.start(client, repo)
+            self.wait_for_job(client, first)
+            self.write_source("example", "def broken(:\n")
+            failed = self.start(client, repo)
+            job = self.wait_for_job(client, failed, "failed")
+            self.assertEqual(job["error"]["code"], "invalid_python_source")
+            self.assertIn("calculations.py at line 1", job["error"]["message"])
+            self.assertNotIn(str(self.root), job["error"]["message"])
+        with self.client() as client:
+            repo_url = f"{API}/repositories/{repo}"
+            record = client.get(repo_url).json()
+            self.assertEqual(record["active_index_job_id"], first)
+            self.assertEqual(record["last_job_id"], failed)
+            self.assertEqual(client.post(f"{repo_url}/query", json={"question": "process"}).status_code, 200)
+            self.assertEqual(client.post(f"{API}/jobs/{failed}/cancel").status_code, 409)
+
+    def test_concurrent_start_and_parallel_queries(self):
+        started = Event()
+        release = Event()
+
+        def held_index(source, budget):
+            started.set()
+            if not release.wait(8):
+                budget.check()
+                raise RuntimeError("Test worker was not released.")
+            return index_snapshot(source, budget)
+
+        with patch("app.api.service.index_snapshot", side_effect=held_index), self.client() as client:
+            repo = self.register(client)
+            repo_url = f"{API}/repositories/{repo}"
+            barrier = Barrier(2)
+
+            def start_race():
+                barrier.wait(timeout=5)
+                return client.post(f"{repo_url}/jobs")
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                requests = [pool.submit(start_race) for _ in range(2)]
+                responses = [request.result(timeout=6) for request in requests]
+                try:
+                    self.assertCountEqual([response.status_code for response in responses], [202, 409])
+                    job = next(response.json()["id"] for response in responses if response.status_code == 202)
+                    self.assertTrue(started.wait(5))
+                    progress = client.get(f"{API}/jobs/{job}").json()
+                    self.assertEqual((progress["status"], progress["progress"]), ("running", 55))
+                    self.assertEqual(client.delete(repo_url).status_code, 409)
+                finally:
+                    release.set()
+                self.wait_for_job(client, job)
+                queries = [
+                    pool.submit(client.post, f"{repo_url}/query", json={"question": "calculations.process"})
+                    for _ in range(2)
+                ]
+                answers = [query.result(timeout=5) for query in queries]
+                self.assertEqual([response.status_code for response in answers], [200, 200])
+                self.assertEqual(answers[0].json(), answers[1].json())
+
+    def test_running_and_queued_cancellation_and_queue_limit(self):
+        started = Event()
+
+        def blocked_index(_source, budget):
+            started.set()
+            if not budget.cancelled.wait(8):
+                raise RuntimeError("Cancellation did not arrive.")
+            budget.check()
+
+        self.write_source("second")
+        self.write_source("third")
+        with patch("app.api.service.index_snapshot", side_effect=blocked_index), self.client(
+            workers=1, max_pending_jobs=2,
+        ) as client:
+            first, second, third = [self.register(client, name) for name in ("example", "second", "third")]
+            running = self.start(client, first)
+            self.assertTrue(started.wait(5))
+            queued = self.start(client, second)
+            self.assertEqual(client.get(f"{API}/jobs/{queued}").json()["status"], "queued")
+            self.assertEqual(client.post(f"{API}/repositories/{third}/jobs").status_code, 429)
+            self.assertEqual(client.post(f"{API}/jobs/{queued}/cancel").status_code, 202)
+            self.wait_for_job(client, queued, "cancelled")
+            self.assertEqual(client.post(f"{API}/jobs/{running}/cancel").status_code, 202)
+            self.wait_for_job(client, running, "cancelled")
+            self.assertIsNone(client.get(f"{API}/repositories/{first}").json()["active_index_job_id"])
+
+    def test_public_github_adapter_and_selected_package(self):
+        commands = []
+        original_run = JobBudget.run
+
+        def cloned(budget, command, *, env=None):
+            if "clone" in command:
+                commands.append(command)
+                self.assertEqual(command[-2], "https://github.com/example/demo.git")
+                self.assertIn("--no-checkout", command)
+                self.assertIn("--no-recurse-submodules", command)
+                self.assertEqual(env["GIT_ALLOW_PROTOCOL"], "https")
+                return 0
+            if "archive" in command:
+                output = next(arg.split("=", 1)[1] for arg in command if arg.startswith("--output="))
+                with tarfile.open(output, "w") as archive:
+                    for name in ("src/demo/__init__.py", "src/demo/engine.py", "excluded.py"):
+                        data = SOURCE.encode()
+                        entry = tarfile.TarInfo(name)
+                        entry.size = len(data)
+                        archive.addfile(entry, BytesIO(data))
+                    symlink = tarfile.TarInfo("src/demo/skip.py")
+                    symlink.type = tarfile.SYMTYPE
+                    symlink.linkname = "../../excluded.py"
+                    archive.addfile(symlink)
+                return 0
+            return original_run(budget, command, env=env)
+
+        with patch.object(JobBudget, "run", cloned), self.client() as client:
+            response = client.post(f"{API}/repositories", json={
+                "name": "public", "source": {
+                    "kind": "github", "url": "https://github.com/example/demo", "subdirectory": "src/demo",
+                },
+            })
+            self.assertEqual(response.status_code, 201, response.text)
+            repo = response.json()["id"]
+            self.wait_for_job(client, self.start(client, repo))
+            symbols = client.get(f"{API}/repositories/{repo}/symbols").json()["items"]
+            self.assertEqual({item["file"] for item in symbols}, {"__init__.py", "engine.py"})
+            self.assertEqual(len(commands), 1)
+
+    def test_file_limits_and_disabled_github(self):
+        with self.client(max_file_bytes=24, github_enabled=False) as client:
+            repo = self.register(client)
+            error = self.wait_for_job(client, self.start(client, repo), "failed")["error"]
+            self.assertEqual(error["code"], "file_size_limit")
+            response = client.post(f"{API}/repositories", json={
+                "name": "remote", "source": {"kind": "github", "url": "https://github.com/example/demo"},
+            })
+            self.assertEqual(response.status_code, 403)
+            self.assertEqual(response.json()["error"]["code"], "github_disabled")
+
+    def test_catalog_excludes_second_owner_and_releases_on_close(self):
+        path = self.settings().data_dir
+        with JsonCatalog(path).open():
+            with self.assertRaises(RuntimeError), JsonCatalog(path).open():
+                pass
+        with JsonCatalog(path).open() as catalog:
+            self.assertEqual(catalog.read().repositories, {})
+
+    def test_managed_cleanup_handles_read_only_files(self):
+        files = IndexFiles(self.settings().data_dir)
+        workspace = files.workspace(uuid4())
+        workspace.mkdir()
+        packed = workspace / "pack"
+        packed.write_text("fixture", encoding="utf-8")
+        packed.chmod(stat.S_IREAD)
+        files.discard(workspace)
+        self.assertFalse(workspace.exists())
+
+    def test_archive_rejects_source_outside_snapshot(self):
+        archive_path = self.root / "fixture.tar"
+        with tarfile.open(archive_path, "w") as archive:
+            data = SOURCE.encode()
+            entry = tarfile.TarInfo("../outside.py")
+            entry.size = len(data)
+            archive.addfile(entry, BytesIO(data))
+        budget = JobBudget(self.settings(), self.root, Event(), time.monotonic() + 5)
+        snapshot = Snapshot(self.root / "snapshot", budget)
+        with self.assertRaises(ApiProblem) as error:
+            Ingestion.copy_archive(archive_path, (), snapshot)
+        self.assertEqual(error.exception.code, "unsafe_archive_path")
+        self.assertFalse(snapshot.root.exists())
+
+    def test_running_subprocess_obeys_job_deadline(self):
+        budget = JobBudget(self.settings(), self.root, Event(), time.monotonic() + 1)
+        started = time.monotonic()
+        with self.assertRaises(ApiProblem) as error:
+            budget.run([sys.executable, "-c", "import time; time.sleep(20)"])
+        self.assertEqual(error.exception.code, "job_timeout")
+        self.assertLess(time.monotonic() - started, 8)

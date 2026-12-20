@@ -22,9 +22,10 @@ class GraphRetriever:
 
         self.nodes = graph["nodes"]
         self.edges = graph["edges"]
+        self.module_aware = graph.get("schema_version") == 2
 
         self.node_by_name = {
-            node["qualified_name"]: node
+            node.get("symbol_id", node["qualified_name"]): node
             for node in self.nodes
         }
 
@@ -255,13 +256,13 @@ class GraphRetriever:
                 qualified_name
             )
 
-            if node is None:
+            if node is None or node["type"] == "module":
                 continue
 
             results.append(
                 {
                     "qualified_name":
-                        qualified_name,
+                        node["qualified_name"],
 
                     "type":
                         node["type"],
@@ -276,6 +277,8 @@ class GraphRetriever:
                         score,
                 }
             )
+            if "symbol_id" in node:
+                results[-1]["symbol_id"] = node["symbol_id"]
 
         return results
 

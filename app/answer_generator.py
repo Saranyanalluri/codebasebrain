@@ -61,6 +61,24 @@ class AnswerGenerator:
 
     def generate(self, query, context):
         results = context.get("results", [])
+        documents = {
+            (document["qualified_name"], document.get("file"), document.get("line")): document
+            for document in context.get("documents", [])
+        }
+        documents_by_name = {
+            document["qualified_name"]: document for document in documents.values()
+        }
+        enriched_results = []
+        for result in results:
+            name = result.get("qualified_name")
+            location = (name, result.get("file"), result.get("line"))
+            document = documents.get(location) or documents_by_name.get(name, {})
+            enriched_results.append({
+                "code": document.get("text", ""),
+                "graph_relationships": document.get("relationships", []),
+                **result,
+            })
+        results = enriched_results
 
         if not results:
             return (

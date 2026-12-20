@@ -4,6 +4,9 @@ __pycache__/
 
 # Virtual environment
 .venv/
+*.egg-info/
+*.embeddings.npz
+data/api/
 
 # Cloned test repositories
 data/repositories/
@@ -14,3 +17,21 @@ data/repositories/
 # OS
 .DS_Store
 Thumbs.db
+
+# Local environment & isolated services
+.env
+.env.*
+!.env.example
+.local/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.gguf
+*.safetensors
+
+# Frontend build artifacts
+frontend/node_modules/
+frontend/dist/
+frontend/*.tsbuildinfo
+frontend/test-results/
+frontend/playwright-report/

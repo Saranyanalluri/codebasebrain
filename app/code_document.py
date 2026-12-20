@@ -1,6 +1,8 @@
 import ast
 import json
+from functools import cache
 from pathlib import Path
+from tokenize import open as open_python
 
 
 REPOSITORY_PATH = Path(
@@ -28,11 +30,9 @@ def load_symbols():
 
 def get_ast_nodes(file_path):
 
-    source = file_path.read_text(
-        encoding="utf-8"
-    )
-
-    tree = ast.parse(source)
+    with open_python(file_path) as source_file:
+        source = source_file.read()
+    tree = ast.parse(source, filename=str(file_path))
 
     nodes = {}
 
@@ -52,14 +52,14 @@ def get_ast_nodes(file_path):
     return source.splitlines(), nodes
 
 
-def read_symbol_source(symbol):
+def read_symbol_source(symbol, repository_path=REPOSITORY_PATH, parse_file=get_ast_nodes):
 
     file_path = (
-        REPOSITORY_PATH
+        repository_path
         / symbol["file"]
     )
 
-    lines, nodes = get_ast_nodes(
+    lines, nodes = parse_file(
         file_path
     )
 
@@ -93,11 +93,12 @@ def read_symbol_source(symbol):
     )
 
 
-def build_documents():
-
-    symbols = load_symbols()
+def build_documents(symbols=None, repository_path=REPOSITORY_PATH, *, strict=False):
+    if symbols is None:
+        symbols = load_symbols()
 
     documents = []
+    parse_file = cache(get_ast_nodes)
 
     for index, symbol in enumerate(
         symbols
@@ -106,10 +107,12 @@ def build_documents():
         try:
 
             source = read_symbol_source(
-                symbol
+                symbol, repository_path, parse_file
             )
 
-        except Exception as error:
+        except (OSError, SyntaxError, UnicodeError) as error:
+            if strict:
+                raise
 
             print(
                 f"Skipping "
@@ -142,6 +145,9 @@ def build_documents():
                 source,
         }
 
+        for field in ("symbol_id", "module", "module_id", "module_qualified_name"):
+            if field in symbol:
+                document[field] = symbol[field]
         documents.append(
             document
         )

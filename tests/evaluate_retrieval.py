@@ -1,5 +1,7 @@
+import argparse
 import json
 import time
+from pathlib import Path
 
 from app.hybrid_retriever import HybridRetriever
 
@@ -15,10 +17,13 @@ def reciprocal_rank(results, expected):
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Evaluate hybrid retrieval on the Flask questions.")
+    parser.add_argument("--index-dir", type=Path, default=Path("data/indexes"))
+    args = parser.parse_args()
     with open(EVALUATION_FILE, "r", encoding="utf-8") as file:
         queries = json.load(file)
 
-    retriever = HybridRetriever()
+    retriever = HybridRetriever(index_dir=args.index_dir)
 
     total_reciprocal_rank = 0.0
     correct_at_5 = 0

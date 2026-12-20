@@ -3,10 +3,9 @@ import re
 from pathlib import Path
 
 from app.bm25_retriever import BM25Retriever
-from app.semantic_retriever import SemanticRetriever
 from app.graph_retriever import GraphRetriever
 from app.query_expander import expand_query
-from app.identifier_matcher import identifier_match_score
+from app.identifier_matcher import extract_identifiers, identifier_match_score
 from app.explanation_engine import ExplanationEngine
 
 
@@ -17,19 +16,24 @@ DOCUMENTS_PATH = Path(
 
 class HybridRetriever:
 
-    def __init__(self):
+    def __init__(self, *, use_semantic=True, index_dir=DOCUMENTS_PATH.parent):
+        index_dir = Path(index_dir)
+        documents_path = index_dir / DOCUMENTS_PATH.name
 
         # --------------------------------------------------
         # Load code documents
         # --------------------------------------------------
 
         with open(
-            DOCUMENTS_PATH,
+            documents_path,
             "r",
             encoding="utf-8"
         ) as file:
 
             self.documents = json.load(file)
+
+        if not self.documents:
+            raise ValueError("The code document index is empty.")
 
         # --------------------------------------------------
         # Initialize retrievers
@@ -39,11 +43,13 @@ class HybridRetriever:
             self.documents
         )
 
-        self.semantic = SemanticRetriever(
-            DOCUMENTS_PATH
-        )
+        self.semantic = None
+        if use_semantic:
+            from app.semantic_retriever import SemanticRetriever
 
-        self.graph = GraphRetriever()
+            self.semantic = SemanticRetriever(documents_path)
+
+        self.graph = GraphRetriever(index_dir / "code_graph.json")
 
         self.explanation_engine = (
             ExplanationEngine()
@@ -59,7 +65,7 @@ class HybridRetriever:
         }
 
         self.document_id_by_name = {
-            document["qualified_name"]: document["id"]
+            document.get("symbol_id", document["qualified_name"]): document["id"]
             for document in self.documents
         }
 
@@ -223,9 +229,11 @@ class HybridRetriever:
         # 2. BM25
         # --------------------------------------------------
 
+        exact_symbols = {name.lower() for name in extract_identifiers(query) if "." in name}
         bm25_results = self.bm25.search(
             expanded_query,
-            top_k=candidate_k
+            top_k=candidate_k,
+            exact_names=exact_symbols,
         )
 
 
@@ -233,9 +241,9 @@ class HybridRetriever:
         # 3. Semantic retrieval
         # --------------------------------------------------
 
-        semantic_results = self.semantic.search(
-            query,
-            top_k=candidate_k
+        semantic_results = (
+            self.semantic.search(query, top_k=candidate_k)
+            if self.semantic is not None else []
         )
 
 
@@ -244,13 +252,10 @@ class HybridRetriever:
         # --------------------------------------------------
 
         graph_seed_names = list(
-            {
-                result.qualified_name
-                for result in (
-                    bm25_results
-                    + semantic_results
-                )
-            }
+            dict.fromkeys(
+                self.document_by_id[result.document_id].get("symbol_id", result.qualified_name)
+                for result in bm25_results + semantic_results
+            )
         )
 
 
@@ -391,7 +396,7 @@ class HybridRetriever:
 
             document_id = (
                 self.document_id_by_name.get(
-                    result["qualified_name"]
+                    result.get("symbol_id", result["qualified_name"])
                 )
             )
 
@@ -448,6 +453,7 @@ class HybridRetriever:
         # 10. Additional relevance signals
         # --------------------------------------------------
 
+        query_words = self._tokenize(query)
         for item in fused.values():
 
             qualified_name = (
@@ -544,6 +550,20 @@ class HybridRetriever:
                     * entity_match_score
                 )
             )
+            document = self.document_by_id[item["result"].document_id]
+            qualified = document.get("module_qualified_name", "").lower()
+            if qualified and qualified in exact_symbols:
+                item["final_score"] += 0.15
+            if self.graph.module_aware and self.semantic is None and "bm25" in item["evidence"]:
+                # Without semantic votes, give direct text matches more weight
+                # than a graph neighbor reached through the same search hits.
+                item["final_score"] += 0.008 / item["evidence"]["bm25"]["rank"]
+                if (
+                    document["type"] in {"function", "method"}
+                    and len(document["name"]) >= 4
+                    and document["name"].lower() in query_words
+                ):
+                    item["final_score"] += 0.004
 
 
         # --------------------------------------------------
@@ -608,6 +628,10 @@ class HybridRetriever:
                 "evidence":
                     item["evidence"]
             }
+            document = self.document_by_id[result["document_id"]]
+            for field in ("symbol_id", "module", "module_qualified_name"):
+                if field in document:
+                    result[field] = document[field]
 
 
             # --------------------------------------------------

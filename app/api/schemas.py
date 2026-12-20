@@ -1,0 +1,276 @@
+from datetime import datetime
+from pathlib import PureWindowsPath
+import re
+from typing import Annotated, Any, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+
+
+TextName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+GitHubURL = re.compile(
+    r"https://github\.com/(?P<owner>[A-Za-z0-9][A-Za-z0-9-]{0,38})/"
+    r"(?P<repo>[A-Za-z0-9_.-]{1,100})",
+    re.ASCII,
+)
+
+
+def safe_parts(path: str) -> tuple[str, ...]:
+    parts = tuple(path.split("/"))
+    for part in parts:
+        if (
+            part in {"", ".", ".."} or part[-1] in {".", " "}
+            or PureWindowsPath(part).is_reserved()
+            or any(ord(char) < 32 or char in '\\:<>"|?*' for char in part)
+        ):
+            raise ValueError("Use a relative path with safe, slash-separated components.")
+    return parts
+
+
+class StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class LocalSource(StrictModel):
+    kind: Literal["local"]
+    path: Annotated[str, StringConstraints(min_length=1, max_length=400)]
+
+    @field_validator("path")
+    @classmethod
+    def valid_path(cls, value):
+        safe_parts(value)
+        return value
+
+
+class GitHubSource(StrictModel):
+    kind: Literal["github"]
+    url: Annotated[str, StringConstraints(min_length=1, max_length=180)]
+    subdirectory: Annotated[str, StringConstraints(min_length=1, max_length=400)] | None = None
+
+    @field_validator("url")
+    @classmethod
+    def public_github_url(cls, value):
+        match = GitHubURL.fullmatch(value.rstrip("/")) if not value.endswith("//") else None
+        if match is None:
+            raise ValueError("Use an HTTPS GitHub repository URL without credentials, query or fragment.")
+        repo = match["repo"].removesuffix(".git")
+        if not repo or repo in {".", ".."}:
+            raise ValueError("Specify a GitHub repository name.")
+        safe_parts(repo)
+        return f"https://github.com/{match['owner']}/{repo}.git"
+
+    @field_validator("subdirectory")
+    @classmethod
+    def valid_subdirectory(cls, value):
+        if value is not None:
+            safe_parts(value)
+        return value
+
+
+Source = Annotated[LocalSource | GitHubSource, Field(discriminator="kind")]
+
+
+class RepositoryCreate(StrictModel):
+    name: TextName
+    source: Source
+
+
+class RepositoryRecord(RepositoryCreate):
+    id: UUID
+    owner_id: UUID | None = None
+    created_at: datetime
+    updated_at: datetime
+    active_index_job_id: UUID | None = None
+    last_job_id: UUID | None = None
+    document_count: int = 0
+    edge_count: int = 0
+
+
+class ErrorDetail(BaseModel):
+    location: list[str | int]
+    message: str
+
+
+class ProblemDetail(BaseModel):
+    code: str
+    message: str
+    details: list[ErrorDetail] = Field(default_factory=list)
+
+
+class ErrorResponse(BaseModel):
+    error: ProblemDetail
+
+
+JobStatus = Literal["queued", "running", "cancelling", "cancelled", "failed", "succeeded"]
+ACTIVE_JOB_STATUSES = {"queued", "running", "cancelling"}
+
+
+class JobRecord(BaseModel):
+    id: UUID
+    repository_id: UUID
+    status: JobStatus = "queued"
+    stage: str = "queued"
+    progress: int = Field(default=0, ge=0, le=100)
+    created_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    error: ProblemDetail | None = None
+
+
+class Page[T](BaseModel):
+    items: list[T]
+    total: int
+    offset: int
+    limit: int
+
+
+class QueryRequest(StrictModel):
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    top_k: int = Field(default=5, ge=1, le=10, strict=True)
+
+
+class Symbol(BaseModel):
+    document_id: int
+    symbol_id: str | None = None
+    qualified_name: str
+    module_qualified_name: str | None = None
+    type: str
+    file: str
+    line: int
+
+
+class Citation(Symbol):
+    end_line: int
+    excerpt: str
+    truncated: bool
+
+
+class RetrievedSymbol(BaseModel):
+    document_id: int
+    symbol_id: str | None = None
+    qualified_name: str
+    module_qualified_name: str | None = None
+    file: str
+    line: int
+    sources: list[str]
+    final_score: float
+    rrf_score: float
+    identifier_score: float
+    name_match_score: float
+    entity_match_score: float
+    evidence: dict[str, dict[str, Any]]
+    explanation: list[str]
+
+
+class QueryResponse(BaseModel):
+    repository_id: UUID
+    index_job_id: UUID
+    question: str
+    answer: str
+    answer_truncated: bool
+    primary_citation_document_id: int | None = None
+    citations: list[Citation]
+    results: list[RetrievedSymbol]
+
+
+class QueryHistoryRecord(BaseModel):
+    id: UUID
+    repository_id: UUID
+    index_job_id: UUID | None = None
+    question: str
+    top_k: int
+    answer: str
+    answer_truncated: bool = False
+    primary_citation_document_id: int | None = None
+    result_count: int = 0
+    citation_count: int = 0
+    created_at: datetime
+
+
+class SavedAnswerCreate(StrictModel):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)] | None = None
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=32000)]
+    answer_truncated: bool = False
+    index_job_id: UUID | None = None
+    query_history_id: UUID | None = None
+    primary_citation_document_id: int | None = None
+    citations: list[Citation] = Field(default_factory=list, max_length=20)
+
+
+class SavedAnswerRecord(BaseModel):
+    id: UUID
+    repository_id: UUID
+    index_job_id: UUID | None = None
+    query_history_id: UUID | None = None
+    title: str | None = None
+    question: str
+    answer: str
+    answer_truncated: bool = False
+    primary_citation_document_id: int | None = None
+    citations: list[Citation] = Field(default_factory=list)
+    created_at: datetime
+    updated_at: datetime
+
+
+class GraphNode(BaseModel):
+    symbol_id: str
+    qualified_name: str
+    module_qualified_name: str | None = None
+    type: str
+    file: str
+    line: int
+
+
+class GraphEdge(BaseModel):
+    source: str
+    target: str
+    type: str
+    file: str | None = None
+    line: int | None = None
+    resolution: str | None = None
+    member: str | None = None
+
+
+class GraphResponse(BaseModel):
+    index_job_id: UUID
+    schema_version: int
+    nodes: list[GraphNode]
+    edges: list[GraphEdge]
+    total_edges: int
+    offset: int
+    limit: int
+
+
+class HealthResponse(BaseModel):
+    status: Literal["ok", "ready"]
+
+
+Username = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=80, pattern=r"^[A-Za-z0-9_.-]+$")]
+
+
+class UserRegister(StrictModel):
+    username: Username
+    password: Annotated[str, StringConstraints(min_length=8, max_length=128)]
+    email: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=255)] | None = None
+    display_name: TextName | None = None
+
+
+class UserLogin(StrictModel):
+    username: Username
+    password: Annotated[str, StringConstraints(min_length=1, max_length=128)]
+
+
+class UserRecord(BaseModel):
+    id: UUID
+    username: str
+    email: str | None = None
+    display_name: str | None = None
+    is_active: bool = True
+    created_at: datetime
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+    user: UserRecord

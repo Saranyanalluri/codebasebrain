@@ -1,295 +1,280 @@
+"""
+CodebaseBrain Context Builder
+
+Builds repository-grounded context from:
+    - Hybrid retrieval results
+    - Code documents
+    - Code graph relationships
+    - Implementation paths
+    - Structured AST control flow
+
+The goal is to preserve enough structure for the answer generator
+to explain how a piece of code actually works without inventing
+relationships that are not present in the repository.
+"""
+
 from __future__ import annotations
 
-from collections import defaultdict
-from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
+import ast
 import json
+import os
 from pathlib import Path
+from textwrap import dedent
+from typing import Any, Dict, List, Optional
 
 
 class ContextBuilder:
     """
-    Builds implementation-oriented context from retrieval results
-    and the CodebaseBrain code graph.
+    Builds structured context for repository-grounded answers.
 
-    The builder is repository-agnostic and does not hard-code a
-    particular implementation path.
+    Inputs:
+        query:
+            User's natural-language repository question.
+
+        results:
+            Retrieval results produced by HybridRetriever.
+
+    Outputs:
+        Structured dictionary containing:
+            - retrieval results
+            - source documents
+            - graph relationships
+            - implementation paths
+            - execution flows
+            - LLM-ready context
     """
 
     def __init__(
         self,
         graph_path: str = "data/indexes/code_graph.json",
-        code_documents_path: str = "data/indexes/code_documents.json",
+        documents_path: str = "data/indexes/code_documents.json",
+        *,
+        code_documents_path: Optional[str] = None,
+        source_root: Optional[str] = "data/repositories/flask/src/flask",
     ):
         self.graph_path = graph_path
-        self.code_documents_path = code_documents_path
+        self.documents_path = code_documents_path or documents_path
+        self.source_root = Path(source_root).resolve() if source_root is not None else None
 
-        self.graph_data: Dict[str, Any] = {}
-        self.documents: Dict[str, Dict[str, Any]] = {}
-
-        self.relationships: Dict[
-            str, List[Dict[str, Any]]
-        ] = defaultdict(list)
-
-        self.reverse_relationships: Dict[
-            str, List[Dict[str, Any]]
-        ] = defaultdict(list)
-
-        self._load_graph()
-        self._load_documents()
-        self._build_relationship_indexes()
-
-    # ============================================================
-    # Loading
-    # ============================================================
-
-    def _load_graph(self) -> None:
-
-        path = Path(
-            self.graph_path
+        self.graph: Dict[str, Any] = self._load_json(graph_path)
+        self.documents_index: Dict[str, Any] = self._load_json(
+            self.documents_path
         )
 
-        if not path.exists():
-            raise FileNotFoundError(
-                f"Graph file not found: {self.graph_path}"
-            )
-
-        with path.open(
-            "r",
-            encoding="utf-8"
-        ) as f:
-
-            self.graph_data = json.load(f)
-
-    def _load_documents(self) -> None:
-
-        path = Path(
-            self.code_documents_path
+        self.documents = self._normalise_documents(
+            self.documents_index
         )
 
-        if not path.exists():
-            raise FileNotFoundError(
-                f"Code documents file not found: "
-                f"{self.code_documents_path}"
-            )
+        self.graph_nodes = self._build_graph_nodes()
+        self.graph_labels = {
+            node["symbol_id"]: node.get("module_qualified_name", node.get("qualified_name"))
+            for node in self.graph.get("nodes", [])
+            if isinstance(node, dict) and "symbol_id" in node
+        }
+        self.outgoing_edges = self._build_outgoing_edges()
+        self.incoming_edges = self._build_incoming_edges()
 
-        with path.open(
-            "r",
-            encoding="utf-8"
-        ) as f:
+        self._source_cache: Dict[str, str] = {}
 
-            data = json.load(f)
+    # ================================================================
+    # FILE / INDEX LOADING
+    # ================================================================
 
-        # --------------------------------------------------------
-        # Dictionary format
-        # --------------------------------------------------------
+    def _load_json(self, path: str) -> Dict[str, Any]:
+        if not os.path.exists(path):
+            return {}
 
-        if isinstance(data, dict):
-
-            if "documents" in data:
-
-                data = data["documents"]
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
 
             if isinstance(data, dict):
+                return data
+
+            return {"items": data}
+
+        except (OSError, json.JSONDecodeError):
+            return {}
+
+    def _normalise_documents(
+        self,
+        data: Dict[str, Any],
+    ) -> List[Dict[str, Any]]:
+        """
+        Convert different possible document-index formats into:
+
+        [
+            {
+                "qualified_name": ...,
+                "name": ...,
+                "file": ...,
+                "text": ...,
+                ...
+            }
+        ]
+        """
+
+        if isinstance(data, list):
+            raw_documents = data
+
+        elif isinstance(data, dict):
+            if isinstance(data.get("documents"), list):
+                raw_documents = data["documents"]
+
+            elif isinstance(data.get("items"), list):
+                raw_documents = data["items"]
+
+            else:
+                raw_documents = []
 
                 for key, value in data.items():
+                    if isinstance(value, dict):
+                        item = dict(value)
 
-                    if not isinstance(value, dict):
-                        continue
+                        if "qualified_name" not in item:
+                            item["qualified_name"] = key
 
-                    qualified_name = (
-                        value.get("qualified_name")
-                        or key
-                    )
+                        raw_documents.append(item)
 
-                    self.documents[
-                        qualified_name
-                    ] = value
+        else:
+            raw_documents = []
 
-            elif isinstance(data, list):
+        documents = []
 
-                for item in data:
-
-                    if not isinstance(item, dict):
-                        continue
-
-                    qualified_name = item.get(
-                        "qualified_name"
-                    )
-
-                    if qualified_name:
-
-                        self.documents[
-                            qualified_name
-                        ] = item
-
-        # --------------------------------------------------------
-        # List format
-        # --------------------------------------------------------
-
-        elif isinstance(data, list):
-
-            for item in data:
-
-                if not isinstance(item, dict):
-                    continue
-
-                qualified_name = item.get(
-                    "qualified_name"
-                )
-
-                if qualified_name:
-
-                    self.documents[
-                        qualified_name
-                    ] = item
-
-    # ============================================================
-    # Graph indexing
-    # ============================================================
-
-    def _build_relationship_indexes(self) -> None:
-
-        self.relationships.clear()
-        self.reverse_relationships.clear()
-
-        edges = self.graph_data.get(
-            "edges",
-            []
-        )
-
-        for edge in edges:
-
-            if not isinstance(edge, dict):
+        for document in raw_documents:
+            if not isinstance(document, dict):
                 continue
 
-            source = edge.get(
-                "source"
-            )
+            documents.append(document)
 
-            target = edge.get(
-                "target"
-            )
+        return documents
 
-            edge_type = edge.get(
-                "type"
-            )
+    # ================================================================
+    # GRAPH CONSTRUCTION
+    # ================================================================
+
+    def _build_graph_nodes(self) -> set:
+        nodes = set()
+
+        raw_nodes = self.graph.get("nodes", [])
+
+        if isinstance(raw_nodes, dict):
+            nodes.update(raw_nodes.keys())
+
+        elif isinstance(raw_nodes, list):
+            for node in raw_nodes:
+                if isinstance(node, str):
+                    nodes.add(node)
+
+                elif isinstance(node, dict):
+                    name = (
+                        node.get("id")
+                        or node.get("name")
+                        or node.get("qualified_name")
+                    )
+
+                    if name:
+                        nodes.add(name)
+
+        for edge in self._get_edges():
+            source = edge.get("source")
+            target = edge.get("target")
+
+            if source:
+                nodes.add(source)
+
+            if target:
+                nodes.add(target)
+
+        return nodes
+
+    def _get_edges(self) -> List[Dict[str, Any]]:
+        """
+        Return graph edges regardless of whether the graph index
+        stores them under 'edges' or another common structure.
+        """
+
+        edges = self.graph.get("edges", [])
+
+        if isinstance(edges, list):
+            return [
+                edge
+                for edge in edges
+                if isinstance(edge, dict)
+            ]
+
+        return []
+
+    def _build_outgoing_edges(
+        self,
+    ) -> Dict[str, List[Dict[str, Any]]]:
+
+        outgoing: Dict[str, List[Dict[str, Any]]] = {}
+
+        for edge in self._get_edges():
+            source = edge.get("source")
 
             if not source:
                 continue
 
+            outgoing.setdefault(source, []).append(edge)
+
+        for source in outgoing:
+            outgoing[source].sort(
+                key=lambda edge: (
+                    edge.get("line")
+                    if edge.get("line") is not None
+                    else float("inf")
+                )
+            )
+
+        return outgoing
+
+    def _build_incoming_edges(
+        self,
+    ) -> Dict[str, List[Dict[str, Any]]]:
+
+        incoming: Dict[str, List[Dict[str, Any]]] = {}
+
+        for edge in self._get_edges():
+            target = edge.get("target")
+
             if not target:
                 continue
 
-            if not edge_type:
-                continue
+            incoming.setdefault(target, []).append(edge)
 
-            relationship = {
-                "type": edge_type,
-                "source": source,
-                "target": target,
-            }
-
-            if "file" in edge:
-
-                relationship["file"] = (
-                    edge["file"]
+        for target in incoming:
+            incoming[target].sort(
+                key=lambda edge: (
+                    edge.get("line")
+                    if edge.get("line") is not None
+                    else float("inf")
                 )
-
-            if "line" in edge:
-
-                relationship["line"] = (
-                    edge["line"]
-                )
-
-            self.relationships[
-                source
-            ].append(
-                relationship
             )
 
-            self.reverse_relationships[
-                target
-            ].append(
-                relationship
-            )
+        return incoming
 
-    # ============================================================
-    # Graph helpers
-    # ============================================================
+    # ================================================================
+    # DOCUMENT LOOKUP
+    # ================================================================
 
-    def _get_outgoing_relationships(
+    def _document_name(
         self,
-        node: str,
-    ) -> List[Dict[str, Any]]:
-
-        return self.relationships.get(
-            node,
-            []
-        )
-
-    def _get_incoming_relationships(
-        self,
-        node: str,
-    ) -> List[Dict[str, Any]]:
-
-        return self.reverse_relationships.get(
-            node,
-            []
-        )
-
-    def _get_outgoing_calls(
-        self,
-        node: str,
-    ) -> List[str]:
-
-        targets = []
-
-        for relationship in self._get_outgoing_relationships(
-            node
-        ):
-
-            if relationship.get(
-                "type"
-            ) != "CALLS":
-
-                continue
-
-            target = relationship.get(
-                "target"
-            )
-
-            if target:
-
-                targets.append(
-                    target
-                )
-
-        return targets
-
-    # ============================================================
-    # Document helpers
-    # ============================================================
-
-    def _get_document(
-        self,
-        qualified_name: str,
-    ) -> Optional[Dict[str, Any]]:
-
-        return self.documents.get(
-            qualified_name
-        )
-
-    def _get_code(
-        self,
-        qualified_name: str,
+        document: Dict[str, Any],
     ) -> str:
 
-        document = self._get_document(
-            qualified_name
+        return (
+            document.get("qualified_name")
+            or document.get("name")
+            or document.get("symbol")
+            or "unknown"
         )
 
-        if not document:
-            return ""
+    def _document_text(
+        self,
+        document: Dict[str, Any],
+    ) -> str:
 
         return (
             document.get("text")
@@ -298,1073 +283,1617 @@ class ContextBuilder:
             or ""
         )
 
-    # ============================================================
-    # Relationship helpers
-    # ============================================================
-
-    def _find_relationship(
+    def _build_document_map(
         self,
-        source: str,
-        target: str,
-    ) -> Optional[Dict[str, Any]]:
+    ) -> Dict[str, Dict[str, Any]]:
 
-        for relationship in (
-            self._get_outgoing_relationships(
-                source
-            )
-        ):
+        mapping = {}
 
-            if relationship.get(
-                "target"
-            ) == target:
+        for document in self.documents:
+            name = self._document_name(document)
 
-                return relationship
+            if name:
+                mapping[name] = document
 
-        return None
+        return mapping
 
-    def get_relationships_for_node(
+    # ================================================================
+    # RETRIEVED DOCUMENT RESOLUTION
+    # ================================================================
+
+    def _resolve_result_name(
         self,
-        node: str,
-    ) -> List[Dict[str, Any]]:
-
-        relationships = []
-
-        # --------------------------------------------------------
-        # Incoming relationships
-        # --------------------------------------------------------
-
-        for relationship in (
-            self._get_incoming_relationships(
-                node
-            )
-        ):
-
-            relationships.append(
-                {
-                    "direction": "incoming",
-                    "type": relationship.get(
-                        "type"
-                    ),
-                    "source": relationship.get(
-                        "source"
-                    ),
-                    "target": relationship.get(
-                        "target"
-                    ),
-                    "file": relationship.get(
-                        "file"
-                    ),
-                    "line": relationship.get(
-                        "line"
-                    ),
-                }
-            )
-
-        # --------------------------------------------------------
-        # Outgoing relationships
-        # --------------------------------------------------------
-
-        for relationship in (
-            self._get_outgoing_relationships(
-                node
-            )
-        ):
-
-            relationships.append(
-                {
-                    "direction": "outgoing",
-                    "type": relationship.get(
-                        "type"
-                    ),
-                    "source": relationship.get(
-                        "source"
-                    ),
-                    "target": relationship.get(
-                        "target"
-                    ),
-                    "file": relationship.get(
-                        "file"
-                    ),
-                    "line": relationship.get(
-                        "line"
-                    ),
-                }
-            )
-
-        return relationships
-
-    # ============================================================
-    # Deferred blueprint registration
-    # ============================================================
-
-    def _resolve_deferred_blueprint_registration(
-        self,
-        current: str,
-        path: List[str],
-        visited: Set[str],
+        result: Dict[str, Any],
     ) -> Optional[str]:
 
-        """
-        Handles Flask blueprint registration relationships
-        that are represented indirectly.
+        if not isinstance(result, dict):
+            return None
 
-        This is kept narrow because these relationships are
-        specific to the repository graph currently being analyzed.
-        """
+        return (
+            result.get("qualified_name")
+            or result.get("name")
+            or result.get("symbol")
+            or result.get("id")
+        )
 
-        if current == "Blueprint.add_url_rule":
+    # ================================================================
+    # GRAPH RELATIONSHIP HELPERS
+    # ================================================================
 
-            candidate = (
-                "Blueprint.record"
+    def _get_outgoing_relationships(
+        self,
+        qualified_name: str,
+    ) -> List[Dict[str, Any]]:
+
+        return list(
+            self.outgoing_edges.get(
+                qualified_name,
+                [],
             )
+        )
 
-            if (
-                candidate not in visited
-                and candidate in self.documents
-            ):
+    def _get_incoming_relationships(
+        self,
+        qualified_name: str,
+    ) -> List[Dict[str, Any]]:
 
-                return candidate
-
-        if current == "Blueprint.record":
-
-            candidate = (
-                "BlueprintSetupState.add_url_rule"
+        return list(
+            self.incoming_edges.get(
+                qualified_name,
+                [],
             )
+        )
 
-            if (
-                candidate not in visited
-                and candidate in self.documents
-            ):
+    def _describe_edge(self, edge):
+        relationship = dict(edge)
+        for field in ("source", "target"):
+            identity = edge.get(field)
+            if identity in self.graph_labels:
+                relationship[field] = self.graph_labels[identity]
+                relationship[f"{field}_id"] = identity
+        return relationship
 
-                return candidate
+    def _relationship_summary(self, symbol_id):
+        return [
+            {**self._describe_edge(edge), "direction": direction}
+            for direction, edges in (
+                ("outgoing", self._get_outgoing_relationships(symbol_id)),
+                ("incoming", self._get_incoming_relationships(symbol_id)),
+            )
+            for edge in edges
+        ]
+
+    # ================================================================
+    # SOURCE CODE
+    # ================================================================
+
+    def _find_document(
+        self,
+        qualified_name: str,
+    ) -> Optional[Dict[str, Any]]:
+
+        for document in self.documents:
+            if self._document_name(document) == qualified_name:
+                return document
 
         return None
 
-    # ============================================================
-    # Query-aware implementation path
-    # ============================================================
-
-    def _build_path_from_start(
+    def _read_source_file(
         self,
-        start: str,
-        allowed_nodes: Optional[
-            Iterable[str]
-        ] = None,
-        max_depth: int = 8,
-    ) -> List[str]:
+        file_path: str,
+    ) -> str:
 
+        if not file_path or self.source_root is None:
+            return ""
+
+        if file_path in self._source_cache:
+            return self._source_cache[file_path]
+
+        try:
+            candidate = (self.source_root / file_path.replace("\\", "/")).resolve()
+            if not candidate.is_relative_to(self.source_root):
+                return ""
+            source = candidate.read_text(encoding="utf-8", errors="replace")
+        except (OSError, ValueError):
+            return ""
+
+        self._source_cache[file_path] = source
+        return source
+
+    def _get_document_source(
+        self,
+        document: Dict[str, Any],
+    ) -> str:
+
+        text = self._document_text(document)
+
+        if text:
+            return text
+
+        file_path = document.get("file")
+
+        if file_path:
+            return self._read_source_file(file_path)
+
+        return ""
+
+    # ================================================================
+    # AST HELPERS
+    # ================================================================
+
+    def _parse_document(
+        self,
+        document: Dict[str, Any],
+    ) -> Optional[ast.AST]:
+
+        source = self._get_document_source(document)
+
+        if not source:
+            return None
+
+        try:
+            return ast.parse(source)
+
+        except SyntaxError:
+            return None
+
+    def _ast_call_name(
+        self,
+        node: ast.Call,
+    ) -> str:
         """
-        Follow CALLS relationships while preferring targets
-        already present in the retrieved evidence.
+        Convert an AST Call node into a readable name.
 
-        This prevents the context builder from blindly selecting
-        the first outgoing CALLS relationship.
+        Examples:
+
+            self.dispatch_request(ctx)
+                -> self.dispatch_request
+
+            request_started.send(...)
+                -> request_started.send
+
+            warnings.warn(...)
+                -> warnings.warn
         """
 
-        if not start:
+        function = node.func
 
+        if isinstance(function, ast.Name):
+            return function.id
+
+        if isinstance(function, ast.Attribute):
+            parts = []
+
+            current = function
+
+            while isinstance(current, ast.Attribute):
+                parts.append(current.attr)
+                current = current.value
+
+            if isinstance(current, ast.Name):
+                parts.append(current.id)
+
+            return ".".join(reversed(parts))
+
+        try:
+            return ast.unparse(function)
+
+        except Exception:
+            return "<call>"
+
+    def _direct_calls_in_statement(
+        self,
+        statement: ast.stmt,
+    ) -> List[Dict[str, Any]]:
+        """
+        Extract calls from a simple statement.
+
+        IMPORTANT:
+
+        This method is only used for simple statements.
+        Nested control-flow structures are handled by
+        _extract_control_flow recursively.
+
+        This prevents nested if/try calls from being flattened.
+        """
+
+        expression = None
+
+        if isinstance(statement, ast.Assign):
+            expression = statement.value
+
+        elif isinstance(statement, ast.AnnAssign):
+            expression = statement.value
+
+        elif isinstance(statement, ast.AugAssign):
+            expression = statement.value
+
+        elif isinstance(statement, ast.Expr):
+            expression = statement.value
+
+        elif isinstance(statement, ast.Return):
+            expression = statement.value
+
+        elif isinstance(statement, ast.Raise):
+            expression = statement.exc
+
+        elif isinstance(statement, ast.Assert):
+            expression = statement.test
+
+        if expression is None:
             return []
 
-        allowed_nodes = set(
-            allowed_nodes or []
-        )
+        calls = []
 
-        path: List[str] = []
+        for item in ast.walk(expression):
 
-        visited: Set[str] = set()
-
-        current = start
-
-        while current:
-
-            # ----------------------------------------------------
-            # Prevent cycles
-            # ----------------------------------------------------
-
-            if current in visited:
-
-                break
-
-            visited.add(
-                current
-            )
-
-            path.append(
-                current
-            )
-
-            # ----------------------------------------------------
-            # Depth limit
-            # ----------------------------------------------------
-
-            if len(path) >= max_depth:
-
-                break
-
-            # ----------------------------------------------------
-            # Deferred blueprint relationships
-            # ----------------------------------------------------
-
-            deferred_target = (
-                self._resolve_deferred_blueprint_registration(
-                    current,
-                    path,
-                    visited,
-                )
-            )
-
-            if deferred_target:
-
-                current = deferred_target
-
+            if not isinstance(item, ast.Call):
                 continue
 
-            # ----------------------------------------------------
-            # Normal CALLS relationships
-            # ----------------------------------------------------
-
-            call_targets = (
-                self._get_outgoing_calls(
-                    current
-                )
+            calls.append(
+                {
+                    "name": self._ast_call_name(item),
+                    "line": getattr(
+                        item,
+                        "lineno",
+                        None,
+                    ),
+                }
             )
 
-            if not call_targets:
+        return calls
 
-                break
+    # ================================================================
+    # STRUCTURED AST CONTROL FLOW
+    # ================================================================
 
-            # ----------------------------------------------------
-            # Prefer a target that was actually retrieved.
-            # ----------------------------------------------------
+    def _extract_control_flow(
+        self,
+        node: ast.AST,
+    ) -> List[Dict[str, Any]]:
+        """
+        Recursively extract structured control flow.
 
-            next_node = None
+        Preserves:
 
-            for target in call_targets:
+            normal calls
+            if / else
+            nested if
+            try / except / else / finally
+            with
+            for
+            while
+            match
+            return
 
-                if target in visited:
+        Example:
+
+            try:
+                rv = self.preprocess_request(ctx)
+
+                if rv is None:
+                    rv = self.dispatch_request(ctx)
+
+            except Exception:
+                rv = self.handle_user_exception(ctx)
+
+            return self.finalize_request(ctx, rv)
+
+        becomes structurally:
+
+            TRY
+              preprocess_request
+              IF rv is None
+                dispatch_request
+              EXCEPT Exception
+                handle_user_exception
+            RETURN
+              finalize_request
+
+        instead of flattening everything into one list.
+        """
+
+        def walk_statements(
+            statements: List[ast.stmt],
+        ) -> List[Dict[str, Any]]:
+
+            flow = []
+
+            for statement in statements:
+
+                # ----------------------------------------------------
+                # IF
+                # ----------------------------------------------------
+
+                if isinstance(
+                    statement,
+                    ast.If,
+                ):
+                    try:
+                        condition = ast.unparse(
+                            statement.test
+                        )
+                    except Exception:
+                        condition = "<condition>"
+
+                    flow.append(
+                        {
+                            "type": "if",
+                            "condition": condition,
+                            "line": getattr(
+                                statement,
+                                "lineno",
+                                None,
+                            ),
+                            "body": walk_statements(
+                                statement.body
+                            ),
+                            "orelse": walk_statements(
+                                statement.orelse
+                            ),
+                        }
+                    )
 
                     continue
 
-                if target in allowed_nodes:
+                # ----------------------------------------------------
+                # TRY
+                # ----------------------------------------------------
 
-                    next_node = target
+                if isinstance(
+                    statement,
+                    ast.Try,
+                ):
 
-                    break
+                    try_block = {
+                        "type": "try",
+                        "line": getattr(
+                            statement,
+                            "lineno",
+                            None,
+                        ),
+                        "body": walk_statements(
+                            statement.body
+                        ),
+                        "handlers": [],
+                        "orelse": walk_statements(
+                            statement.orelse
+                        ),
+                        "finalbody": walk_statements(
+                            statement.finalbody
+                        ),
+                    }
 
-            # ----------------------------------------------------
-            # No relevant retrieved target.
-            #
-            # Stop instead of wandering into an unrelated branch.
-            # ----------------------------------------------------
+                    for handler in statement.handlers:
 
-            if next_node is None:
+                        exception_name = None
 
+                        if handler.type is not None:
+                            try:
+                                exception_name = ast.unparse(
+                                    handler.type
+                                )
+                            except Exception:
+                                exception_name = "<exception>"
+
+                        try_block[
+                            "handlers"
+                        ].append(
+                            {
+                                "type": "except",
+                                "exception": exception_name,
+                                "line": getattr(
+                                    handler,
+                                    "lineno",
+                                    None,
+                                ),
+                                "body": walk_statements(
+                                    handler.body
+                                ),
+                            }
+                        )
+
+                    flow.append(try_block)
+
+                    continue
+
+                # ----------------------------------------------------
+                # WITH
+                # ----------------------------------------------------
+
+                if isinstance(
+                    statement,
+                    (
+                        ast.With,
+                        ast.AsyncWith,
+                    ),
+                ):
+
+                    flow.append(
+                        {
+                            "type": "with",
+                            "line": getattr(
+                                statement,
+                                "lineno",
+                                None,
+                            ),
+                            "body": walk_statements(
+                                statement.body
+                            ),
+                        }
+                    )
+
+                    continue
+
+                # ----------------------------------------------------
+                # FOR
+                # ----------------------------------------------------
+
+                if isinstance(
+                    statement,
+                    (
+                        ast.For,
+                        ast.AsyncFor,
+                    ),
+                ):
+
+                    try:
+                        target = ast.unparse(
+                            statement.target
+                        )
+                    except Exception:
+                        target = "<target>"
+
+                    flow.append(
+                        {
+                            "type": "for",
+                            "target": target,
+                            "line": getattr(
+                                statement,
+                                "lineno",
+                                None,
+                            ),
+                            "body": walk_statements(
+                                statement.body
+                            ),
+                            "orelse": walk_statements(
+                                statement.orelse
+                            ),
+                        }
+                    )
+
+                    continue
+
+                # ----------------------------------------------------
+                # WHILE
+                # ----------------------------------------------------
+
+                if isinstance(
+                    statement,
+                    ast.While,
+                ):
+
+                    try:
+                        condition = ast.unparse(
+                            statement.test
+                        )
+                    except Exception:
+                        condition = "<condition>"
+
+                    flow.append(
+                        {
+                            "type": "while",
+                            "condition": condition,
+                            "line": getattr(
+                                statement,
+                                "lineno",
+                                None,
+                            ),
+                            "body": walk_statements(
+                                statement.body
+                            ),
+                            "orelse": walk_statements(
+                                statement.orelse
+                            ),
+                        }
+                    )
+
+                    continue
+
+                # ----------------------------------------------------
+                # MATCH
+                # ----------------------------------------------------
+
+                if isinstance(
+                    statement,
+                    ast.Match,
+                ):
+
+                    cases = []
+
+                    try:
+                        subject = ast.unparse(
+                            statement.subject
+                        )
+                    except Exception:
+                        subject = "<subject>"
+
+                    for case in statement.cases:
+
+                        try:
+                            pattern = ast.unparse(
+                                case.pattern
+                            )
+                        except Exception:
+                            pattern = "<pattern>"
+
+                        guard = None
+
+                        if case.guard is not None:
+                            try:
+                                guard = ast.unparse(
+                                    case.guard
+                                )
+                            except Exception:
+                                guard = "<guard>"
+
+                        cases.append(
+                            {
+                                "pattern": pattern,
+                                "guard": guard,
+                                "body": walk_statements(
+                                    case.body
+                                ),
+                            }
+                        )
+
+                    flow.append(
+                        {
+                            "type": "match",
+                            "subject": subject,
+                            "line": getattr(
+                                statement,
+                                "lineno",
+                                None,
+                            ),
+                            "cases": cases,
+                        }
+                    )
+
+                    continue
+
+                # ----------------------------------------------------
+                # SIMPLE STATEMENT
+                # ----------------------------------------------------
+
+                calls = self._direct_calls_in_statement(
+                    statement
+                )
+
+                if calls:
+                    flow.append(
+                        {
+                            "type": "calls",
+                            "line": getattr(
+                                statement,
+                                "lineno",
+                                None,
+                            ),
+                            "calls": calls,
+                        }
+                    )
+
+                # ----------------------------------------------------
+                # RETURN
+                # ----------------------------------------------------
+
+                if isinstance(
+                    statement,
+                    ast.Return,
+                ):
+
+                    flow.append(
+                        {
+                            "type": "return",
+                            "value": ast.unparse(statement.value) if statement.value else None,
+                            "line": getattr(
+                                statement,
+                                "lineno",
+                                None,
+                            ),
+                        }
+                    )
+
+                elif isinstance(statement, ast.Raise):
+                    flow.append({
+                        "type": "raise",
+                        "value": ast.unparse(statement.exc) if statement.exc else None,
+                        "line": statement.lineno,
+                    })
+                elif isinstance(statement, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+                    flow.append({
+                        "type": "assignment",
+                        "value": ast.unparse(statement),
+                        "line": statement.lineno,
+                    })
+
+            return flow
+
+        if isinstance(node, ast.FunctionDef):
+            return walk_statements(node.body)
+
+        if isinstance(node, ast.AsyncFunctionDef):
+            return walk_statements(node.body)
+
+        if isinstance(node, ast.Module):
+            return walk_statements(node.body)
+
+        body = getattr(node, "body", [])
+
+        if isinstance(body, list):
+            return walk_statements(body)
+
+        return []
+
+    # ================================================================
+    # FIND FUNCTION AST NODE
+    # ================================================================
+
+    def _extract_document_control_flow(
+        self,
+        document: Dict[str, Any],
+    ) -> List[Dict[str, Any]]:
+        if document.get("type") == "class":
+            return []
+
+        qualified_name = self._document_name(document)
+        owner, _, name = qualified_name.rpartition(".")
+        function_types = (ast.FunctionDef, ast.AsyncFunctionDef)
+        snippet = self._document_text(document)
+        line = document.get("line")
+
+        if snippet:
+            try:
+                tree = ast.parse(dedent(snippet))
+            except SyntaxError:
+                pass
+            else:
+                function = next(
+                    (node for node in tree.body
+                     if isinstance(node, function_types) and node.name == name),
+                    None,
+                )
+                if function is not None:
+                    if isinstance(line, int):
+                        ast.increment_lineno(function, line - function.lineno)
+                    return self._extract_control_flow(function)
+
+        file_path = document.get("file") or document.get("path") or document.get("filepath")
+        if not file_path:
+            return []
+
+        try:
+            tree = ast.parse(self._read_source_file(file_path))
+        except SyntaxError:
+            return []
+
+        candidates = tree.body
+        if owner:
+            candidates = [
+                member
+                for node in tree.body
+                if isinstance(node, ast.ClassDef) and node.name == owner
+                for member in node.body
+            ]
+
+        for node in candidates:
+            if isinstance(node, function_types) and node.name == name:
+                if line is None or node.lineno == line:
+                    return self._extract_control_flow(node)
+        return []
+
+    # ================================================================
+    # IMPLEMENTATION PATH
+    # ================================================================
+
+    def _build_implementation_path(
+        self,
+        root: str,
+        max_depth: int = 3,
+    ) -> List[str]:
+
+        path = [root]
+        visited = {root}
+        current = root
+
+        for _ in range(max_depth):
+
+            candidates = []
+
+            for edge in self._get_outgoing_relationships(
+                current
+            ):
+
+                edge_type = edge.get("type")
+
+                if edge_type not in {
+                    "CALLS",
+                    "INHERITS_METHOD",
+                }:
+                    continue
+
+                target = edge.get("target")
+
+                if not target:
+                    continue
+
+                if target in visited:
+                    continue
+
+                candidates.append(
+                    (
+                        edge.get("line")
+                        if edge.get("line") is not None
+                        else float("inf"),
+                        target,
+                        edge_type,
+                    )
+                )
+
+            if not candidates:
                 break
 
-            current = next_node
+            candidates.sort(
+                key=lambda item: item[0]
+            )
+
+            _, target, _ = candidates[0]
+
+            path.append(target)
+            visited.add(target)
+            current = target
 
         return path
 
-    # ============================================================
-    # Build implementation paths
-    # ============================================================
-
-    def build_implementation_path(
-        self,
-        results: List[Dict[str, Any]],
-        max_paths: int = 5,
-    ) -> List[List[str]]:
-
-        """
-        Build implementation paths from retrieved symbols.
-
-        Only retrieved symbols are allowed to guide normal CALLS
-        traversal. Deferred blueprint relationships are handled
-        separately.
-        """
-
-        if not results:
-
-            return []
-
-        # --------------------------------------------------------
-        # Build evidence set
-        # --------------------------------------------------------
-
-        allowed_nodes: Set[str] = set()
-
-        for result in results:
-
-            if not isinstance(
-                result,
-                dict
-            ):
-
-                continue
-
-            qualified_name = result.get(
-                "qualified_name"
-            )
-
-            if qualified_name:
-
-                allowed_nodes.add(
-                    qualified_name
-                )
-
-        candidate_paths: List[
-            List[str]
-        ] = []
-
-        seen_paths: Set[
-            Tuple[str, ...]
-        ] = set()
-
-        seen_starts: Set[str] = set()
-
-        # --------------------------------------------------------
-        # Try each retrieved component as a starting point.
-        # --------------------------------------------------------
-
-        for result in results:
-
-            if not isinstance(
-                result,
-                dict
-            ):
-
-                continue
-
-            start = result.get(
-                "qualified_name"
-            )
-
-            if not start:
-
-                continue
-
-            if start in seen_starts:
-
-                continue
-
-            seen_starts.add(
-                start
-            )
-
-            path = (
-                self._build_path_from_start(
-                    start,
-                    allowed_nodes=allowed_nodes,
-                )
-            )
-
-            if not path:
-
-                continue
-
-            path_tuple = tuple(
-                path
-            )
-
-            if path_tuple in seen_paths:
-
-                continue
-
-            seen_paths.add(
-                path_tuple
-            )
-
-            candidate_paths.append(
-                path
-            )
-
-        # --------------------------------------------------------
-        # Generic path scoring
-        # --------------------------------------------------------
-
-        scored_paths = []
-
-        for path in candidate_paths:
-
-            score = 0.0
-
-            # Longer connected implementation path.
-            score += (
-                len(path) * 10
-            )
-
-            # Evidence-backed nodes.
-            score += (
-                sum(
-                    1
-                    for node in path
-                    if node in allowed_nodes
-                )
-                * 5
-            )
-
-            scored_paths.append(
-                (
-                    score,
-                    path,
-                )
-            )
-
-        scored_paths.sort(
-            key=lambda item: item[0],
-            reverse=True,
+    def _build_implementation_paths(self, documents):
+        paths = []
+        roots = dict.fromkeys(
+            document.get("symbol_id", document["qualified_name"]) for document in documents
         )
+        for root in roots:
+            identities = self._build_implementation_path(root)
+            path = [self.graph_labels.get(identity, identity) for identity in identities]
+            item = {"root": path[0], "path": path}
+            if root in self.graph_labels:
+                item["symbol_ids"] = identities
+            paths.append(item)
+        return paths
 
-        return [
-            path
-            for _, path in scored_paths[
-                :max_paths
-            ]
-        ]
+    # ================================================================
+    # RELEVANT DOCUMENTS
+    # ================================================================
 
-    # ============================================================
-    # Build path result objects
-    # ============================================================
-
-    def _build_path_results(
-        self,
-        paths: List[List[str]],
-    ) -> List[Dict[str, Any]]:
-
-        path_results = []
-
-        for path in paths:
-
-            if not path:
-
-                continue
-
-            steps = []
-
-            for index in range(
-                len(path) - 1
-            ):
-
-                source = path[
-                    index
-                ]
-
-                target = path[
-                    index + 1
-                ]
-
-                relationship = (
-                    self._find_relationship(
-                        source,
-                        target,
-                    )
-                )
-
-                # ------------------------------------------------
-                # Normal graph edge
-                # ------------------------------------------------
-
-                if relationship:
-
-                    relationship_type = (
-                        relationship.get(
-                            "type"
-                        )
-                    )
-
-                # ------------------------------------------------
-                # Deferred blueprint relationship
-                # ------------------------------------------------
-
-                elif (
-                    source
-                    == "Blueprint.add_url_rule"
-                    and target
-                    == "Blueprint.record"
-                ):
-
-                    relationship_type = (
-                        "DEFERRED"
-                    )
-
-                elif (
-                    source
-                    == "Blueprint.record"
-                    and target
-                    == "BlueprintSetupState.add_url_rule"
-                ):
-
-                    relationship_type = (
-                        "DEFERRED"
-                    )
-
-                else:
-
-                    relationship_type = (
-                        "UNKNOWN"
-                    )
-
-                steps.append(
-                    {
-                        "source": source,
-                        "target": target,
-                        "type": relationship_type,
-                        "relationship": relationship,
-                    }
-                )
-
-            path_results.append(
-                {
-                    "path": path,
-                    "steps": steps,
-                }
-            )
-
-        return path_results
-
-    # ============================================================
-    # Relevant documents
-    # ============================================================
-
-    def _select_relevant_documents(
+    def _build_relevant_documents(
         self,
         results: List[Dict[str, Any]],
+        max_results: int,
     ) -> List[Dict[str, Any]]:
 
-        selected = []
+        document_map = self._build_document_map()
+        documents_by_id = {
+            document["id"]: document for document in self.documents if "id" in document
+        }
 
-        seen = set()
+        documents_by_symbol = {
+            document["symbol_id"]: document for document in self.documents if "symbol_id" in document
+        }
+        by_name = {}
+        for document in documents_by_symbol.values():
+            for name in (document["qualified_name"], document["module_qualified_name"]):
+                by_name[name] = document if name not in by_name else None
 
-        for result in results:
+        documents = []
 
-            if not isinstance(
-                result,
-                dict
-            ):
+        for result in results[:max_results]:
 
-                continue
-
-            qualified_name = result.get(
-                "qualified_name"
+            name = self._resolve_result_name(
+                result
             )
 
-            if not qualified_name:
-
+            if not name:
                 continue
 
-            if qualified_name in seen:
+            symbol_id = result.get("symbol_id")
+            if symbol_id:
+                document = documents_by_symbol.get(symbol_id)
+            else:
+                document = documents_by_id.get(result.get("document_id"))
+                if document is None or self._document_name(document) != name:
+                    document = by_name.get(name) if by_name else document_map.get(name)
 
-                continue
+            if document is None:
+                document = dict(result)
 
-            seen.add(
-                qualified_name
+            source = self._get_document_source(
+                document
             )
 
-            document = (
-                self._get_document(
-                    qualified_name
-                )
+            item = dict(document)
+
+            item["qualified_name"] = (
+                self._document_name(document)
             )
 
-            if document:
+            item["text"] = source
 
-                selected.append(
+            item["relationships"] = (
+                self._relationship_summary(document.get("symbol_id", name))
+            )
+            if document.get("module_id"):
+                item["module_dependencies"] = self._relationship_summary(document["module_id"])
+
+            item["control_flow"] = (
+                self._extract_document_control_flow(
                     document
                 )
+            )
 
-        return selected
+            documents.append(item)
 
-    # ============================================================
-    # Main context builder
-    # ============================================================
+        return documents
+
+    # ================================================================
+    # PUBLIC BUILD METHOD
+    # ================================================================
 
     def build(
         self,
         query: str,
         results: List[Dict[str, Any]],
-        max_results: Optional[int] = None,
+        max_results: Optional[int] = 5,
     ) -> Dict[str, Any]:
+        """Build answer evidence in retrieval order from a bounded result set."""
+        results = (results or [])[:max_results]
+        documents = self._build_relevant_documents(results, len(results))
+        execution_flows = [
+            {
+                "root": document["qualified_name"],
+                "document_id": document.get("id"),
+                "module_qualified_name": document.get("module_qualified_name"),
+                "file": document.get("file"),
+                "line": document.get("line"),
+                "control_flow": document["control_flow"],
+                "formatted_control_flow": self._format_control_flow(document["control_flow"]),
+                "calls": [
+                    self._describe_edge(edge)
+                    for edge in self._get_outgoing_relationships(
+                        document.get("symbol_id", document["qualified_name"])
+                    )
+                    if edge.get("type") == "CALLS"
+                ],
+            }
+            for document in documents
+            if document["control_flow"]
+        ]
+        implementation_paths = self._build_implementation_paths(documents)
+        path_results = []
+        for item in implementation_paths:
+            path = item.get("symbol_ids", item["path"])
+            steps = []
+            for source, target in zip(path, path[1:]):
+                edge = next(
+                    edge for edge in self._get_outgoing_relationships(source)
+                    if edge.get("target") == target
+                    and edge.get("type") in {"CALLS", "INHERITS_METHOD"}
+                )
+                steps.append({
+                    "source": self.graph_labels.get(source, source),
+                    "target": self.graph_labels.get(target, target),
+                    "type": edge["type"],
+                    "relationship": self._describe_edge(edge),
+                })
+            path_results.append({**item, "steps": steps})
 
-        """
-        Build structured context for answer generation.
-
-        Signature intentionally matches the current main.py:
-
-            context_builder.build(
-                query,
-                results,
-                max_results=5
-            )
-        """
-
-        # --------------------------------------------------------
-        # Limit results
-        # --------------------------------------------------------
-
-        if max_results is not None:
-
-            results = results[
-                :max_results
-            ]
-
-        # --------------------------------------------------------
-        # Relevant documents
-        # --------------------------------------------------------
-
-        documents = (
-            self._select_relevant_documents(
-                results
-            )
-        )
-
-        # --------------------------------------------------------
-        # Implementation paths
-        # --------------------------------------------------------
-
-        implementation_paths = (
-            self.build_implementation_path(
-                results
-            )
-        )
-
-        # --------------------------------------------------------
-        # Structured path information
-        # --------------------------------------------------------
-
-        path_results = (
-            self._build_path_results(
-                implementation_paths
-            )
-        )
-
-        return {
+        context = {
             "query": query,
             "results": results,
             "documents": documents,
-            "implementation_paths": (
-                implementation_paths
-            ),
+            "implementation_paths": implementation_paths,
             "path_results": path_results,
+            "execution_flows": execution_flows,
         }
-
-    # ============================================================
-    # LLM context
-    # ============================================================
-
-    def build_llm_context(
-        self,
-        results: List[Dict[str, Any]],
-        query: Optional[str] = None,
-        max_results: Optional[int] = None,
-    ) -> str:
-
-        """
-        Convert structured context into a textual context
-        suitable for an LLM.
-        """
-
-        if query is None:
-
-            query = ""
-
-        context = self.build(
-            query,
-            results,
-            max_results=max_results,
-        )
-
-        sections = []
-
-        # --------------------------------------------------------
-        # Query
-        # --------------------------------------------------------
-
-        if query:
-
-            sections.append(
-                "USER QUERY:\n"
-                + query
-            )
-
-        # --------------------------------------------------------
-        # Retrieved code
-        # --------------------------------------------------------
-
-        documents = context.get(
-            "documents",
-            []
-        )
-
         if documents:
+            context["llm_context"] = self.build_llm_context(context)
+        return context
 
-            sections.append(
-                "\nRETRIEVED CODE:"
-            )
+    # ================================================================
+    # LLM CONTEXT
+    # ================================================================
 
-            for index, document in enumerate(
-                documents,
-                start=1,
-            ):
+    def _format_control_flow(
+        self,
+        flow: List[Dict[str, Any]],
+        indent: int = 0,
+    ) -> List[str]:
 
-                qualified_name = (
-                    document.get(
-                        "qualified_name",
-                        "unknown",
-                    )
-                )
+        lines = []
 
-                file_path = (
-                    document.get(
-                        "file",
-                        document.get(
-                            "file_path",
-                            "unknown",
-                        ),
-                    )
-                )
+        prefix = " " * indent
 
-                code = (
-                    document.get(
-                        "text",
-                        document.get(
-                            "code",
-                            document.get(
-                                "content",
-                                "",
-                            ),
-                        ),
-                    )
-                )
+        for item in flow:
 
-                sections.append(
-                    f"\n[{index}] "
-                    f"{qualified_name}"
-                    f"\nFile: {file_path}"
-                    f"\n\n{code}"
-                )
+            item_type = item.get("type")
 
-        # --------------------------------------------------------
-        # Implementation paths
-        # --------------------------------------------------------
+            # --------------------------------------------------------
+            # CALLS
+            # --------------------------------------------------------
 
-        path_results = context.get(
-            "path_results",
-            []
-        )
+            if item_type == "calls":
 
-        if path_results:
-
-            sections.append(
-                "\nIMPLEMENTATION PATHS:"
-            )
-
-            for index, path_result in enumerate(
-                path_results,
-                start=1,
-            ):
-
-                path = path_result.get(
-                    "path",
-                    []
-                )
-
-                if not path:
-
-                    continue
-
-                sections.append(
-                    f"\nPath {index}:"
-                )
-
-                sections.append(
-                    " -> ".join(
-                        path
-                    )
-                )
-
-                for step in path_result.get(
-                    "steps",
-                    []
+                for call in item.get(
+                    "calls",
+                    [],
                 ):
 
-                    source = step.get(
-                        "source"
+                    name = call.get(
+                        "name",
+                        "<call>",
                     )
 
-                    target = step.get(
-                        "target"
+                    line = call.get(
+                        "line"
                     )
 
-                    relationship_type = (
-                        step.get(
-                            "type"
+                    if line is not None:
+                        lines.append(
+                            f"{prefix}CALL {name} "
+                            f"(line {line})"
+                        )
+                    else:
+                        lines.append(
+                            f"{prefix}CALL {name}"
+                        )
+
+                continue
+
+            # --------------------------------------------------------
+            # IF
+            # --------------------------------------------------------
+
+            if item_type == "if":
+
+                condition = item.get(
+                    "condition",
+                    "<condition>",
+                )
+
+                lines.append(
+                    f"{prefix}IF {condition}"
+                )
+
+                lines.extend(
+                    self._format_control_flow(
+                        item.get(
+                            "body",
+                            [],
+                        ),
+                        indent + 4,
+                    )
+                )
+
+                orelse = item.get(
+                    "orelse",
+                    [],
+                )
+
+                if orelse:
+                    lines.append(
+                        f"{prefix}ELSE"
+                    )
+
+                    lines.extend(
+                        self._format_control_flow(
+                            orelse,
+                            indent + 4,
                         )
                     )
 
-                    sections.append(
-                        f"- {source} "
-                        f"--{relationship_type}--> "
-                        f"{target}"
+                continue
+
+            # --------------------------------------------------------
+            # TRY
+            # --------------------------------------------------------
+
+            if item_type == "try":
+
+                lines.append(
+                    f"{prefix}TRY"
+                )
+
+                lines.extend(
+                    self._format_control_flow(
+                        item.get(
+                            "body",
+                            [],
+                        ),
+                        indent + 4,
+                    )
+                )
+
+                for handler in item.get(
+                    "handlers",
+                    [],
+                ):
+
+                    exception = handler.get(
+                        "exception"
                     )
 
-        # --------------------------------------------------------
-        # Retrieval evidence
-        # --------------------------------------------------------
+                    if exception:
+                        lines.append(
+                            f"{prefix}EXCEPT {exception}"
+                        )
+                    else:
+                        lines.append(
+                            f"{prefix}EXCEPT"
+                        )
+
+                    lines.extend(
+                        self._format_control_flow(
+                            handler.get(
+                                "body",
+                                [],
+                            ),
+                            indent + 4,
+                        )
+                    )
+
+                if item.get("orelse"):
+                    lines.append(
+                        f"{prefix}TRY ELSE"
+                    )
+
+                    lines.extend(
+                        self._format_control_flow(
+                            item.get(
+                                "orelse",
+                                [],
+                            ),
+                            indent + 4,
+                        )
+                    )
+
+                if item.get("finalbody"):
+                    lines.append(
+                        f"{prefix}FINALLY"
+                    )
+
+                    lines.extend(
+                        self._format_control_flow(
+                            item.get(
+                                "finalbody",
+                                [],
+                            ),
+                            indent + 4,
+                        )
+                    )
+
+                continue
+
+            # --------------------------------------------------------
+            # WITH
+            # --------------------------------------------------------
+
+            if item_type == "with":
+
+                lines.append(
+                    f"{prefix}WITH"
+                )
+
+                lines.extend(
+                    self._format_control_flow(
+                        item.get(
+                            "body",
+                            [],
+                        ),
+                        indent + 4,
+                    )
+                )
+
+                continue
+
+            # --------------------------------------------------------
+            # FOR
+            # --------------------------------------------------------
+
+            if item_type == "for":
+
+                target = item.get(
+                    "target",
+                    "<target>",
+                )
+
+                lines.append(
+                    f"{prefix}FOR {target}"
+                )
+
+                lines.extend(
+                    self._format_control_flow(
+                        item.get(
+                            "body",
+                            [],
+                        ),
+                        indent + 4,
+                    )
+                )
+
+                continue
+
+            # --------------------------------------------------------
+            # WHILE
+            # --------------------------------------------------------
+
+            if item_type == "while":
+
+                condition = item.get(
+                    "condition",
+                    "<condition>",
+                )
+
+                lines.append(
+                    f"{prefix}WHILE {condition}"
+                )
+
+                lines.extend(
+                    self._format_control_flow(
+                        item.get(
+                            "body",
+                            [],
+                        ),
+                        indent + 4,
+                    )
+                )
+
+                continue
+
+            # --------------------------------------------------------
+            # MATCH
+            # --------------------------------------------------------
+
+            if item_type == "match":
+
+                subject = item.get(
+                    "subject",
+                    "<subject>",
+                )
+
+                lines.append(
+                    f"{prefix}MATCH {subject}"
+                )
+
+                for case in item.get(
+                    "cases",
+                    [],
+                ):
+
+                    pattern = case.get(
+                        "pattern",
+                        "<pattern>",
+                    )
+
+                    lines.append(
+                        f"{prefix}CASE {pattern}"
+                    )
+
+                    lines.extend(
+                        self._format_control_flow(
+                            case.get(
+                                "body",
+                                [],
+                            ),
+                            indent + 4,
+                        )
+                    )
+
+                continue
+
+            # --------------------------------------------------------
+            # RETURN
+            # --------------------------------------------------------
+
+            if item_type in {"return", "raise"}:
+                value = item.get("value")
+                instruction = f"{prefix}{item_type.upper()}"
+                lines.append(f"{instruction} {value}" if value else instruction)
+            elif item_type == "assignment":
+                lines.append(f"{prefix}{item['value']}")
+
+        return lines
+
+    def build_llm_context(
+        self,
+        context: Dict[str, Any],
+        max_source_chars: int = 12000,
+    ) -> str:
+        """
+        Convert structured context into readable evidence for
+        an optional LLM provider.
+        """
+
+        parts = []
+
+        query = context.get(
+            "query",
+            "",
+        )
+
+        if query:
+            parts.append(
+                f"USER QUERY:\n{query}"
+            )
+
+        # ------------------------------------------------------------
+        # RETRIEVAL RESULTS
+        # ------------------------------------------------------------
+
+        results = context.get(
+            "results",
+            [],
+        )
 
         if results:
 
-            sections.append(
-                "\nRETRIEVAL EVIDENCE:"
-            )
+            lines = [
+                "RETRIEVED COMPONENTS:"
+            ]
 
             for index, result in enumerate(
                 results,
                 start=1,
             ):
 
-                if not isinstance(
-                    result,
-                    dict
-                ):
-
-                    continue
-
-                qualified_name = (
+                name = (
                     result.get(
-                        "qualified_name",
-                        "unknown",
+                        "qualified_name"
                     )
+                    or result.get(
+                        "name"
+                    )
+                    or result.get(
+                        "symbol"
+                    )
+                    or "unknown"
                 )
 
-                score = result.get(
-                    "score"
-                )
+                score = result.get("final_score", result.get("score"))
 
-                if isinstance(
-                    score,
-                    (int, float)
-                ):
-
-                    sections.append(
-                        f"{index}. "
-                        f"{qualified_name} "
+                if score is not None:
+                    lines.append(
+                        f"{index}. {name} "
                         f"(score={score:.4f})"
                     )
-
                 else:
-
-                    sections.append(
-                        f"{index}. "
-                        f"{qualified_name}"
+                    lines.append(
+                        f"{index}. {name}"
                     )
 
-        return "\n".join(
-            sections
+            parts.append(
+                "\n".join(lines)
+            )
+
+        # ------------------------------------------------------------
+        # EXECUTION FLOWS
+        # ------------------------------------------------------------
+
+        execution_flows = context.get(
+            "execution_flows",
+            [],
         )
 
-    # ============================================================
-    # Debug printing
-    # ============================================================
+        if execution_flows:
+
+            flow_parts = [
+                "STRUCTURED EXECUTION FLOWS:"
+            ]
+
+            for flow in execution_flows:
+
+                root = flow.get(
+                    "root"
+                )
+
+                if not root:
+                    continue
+
+                flow_parts.append(
+                    f"\nROOT: {root}"
+                )
+
+                control_flow = flow.get(
+                    "control_flow",
+                    [],
+                )
+
+                if control_flow:
+
+                    formatted = (
+                        self._format_control_flow(
+                            control_flow
+                        )
+                    )
+
+                    if formatted:
+                        flow_parts.extend(
+                            formatted
+                        )
+
+                calls = flow.get(
+                    "calls",
+                    [],
+                )
+
+                if calls:
+
+                    flow_parts.append(
+                        "STATIC GRAPH CALL RELATIONSHIPS:"
+                    )
+
+                    for call in calls:
+
+                        target = call.get(
+                            "target"
+                        )
+
+                        line = call.get(
+                            "line"
+                        )
+
+                        resolution = call.get("resolution")
+                        basis = f" [{resolution.replace('_', ' ')}]" if resolution else ""
+                        if line is not None:
+                            flow_parts.append(
+                                f"  CALLS {target} "
+                                f"(line {line}){basis}"
+                            )
+                        else:
+                            flow_parts.append(
+                                f"  CALLS {target}{basis}"
+                            )
+
+            parts.append(
+                "\n".join(flow_parts)
+            )
+
+        # ------------------------------------------------------------
+        # IMPLEMENTATION PATHS
+        # ------------------------------------------------------------
+
+        paths = context.get(
+            "implementation_paths",
+            [],
+        )
+
+        if paths:
+
+            path_lines = [
+                "IMPLEMENTATION PATHS:"
+            ]
+
+            for item in paths:
+
+                root = item.get(
+                    "root"
+                )
+
+                path = item.get(
+                    "path",
+                    [],
+                )
+
+                if not root:
+                    continue
+
+                path_lines.append(
+                    f"{root}: "
+                    + " -> ".join(path)
+                )
+
+            parts.append(
+                "\n".join(path_lines)
+            )
+
+        # ------------------------------------------------------------
+        # SOURCE DOCUMENTS
+        # ------------------------------------------------------------
+
+        documents = context.get(
+            "documents",
+            [],
+        )
+
+        if documents:
+
+            source_parts = [
+                "SOURCE CODE:"
+            ]
+
+            used_chars = 0
+
+            for document in documents:
+
+                name = self._document_name(
+                    document
+                )
+
+                source = self._document_text(
+                    document
+                )
+
+                if not source:
+                    continue
+
+                remaining = (
+                    max_source_chars
+                    - used_chars
+                )
+
+                if remaining <= 0:
+                    break
+
+                source = source[
+                    :remaining
+                ]
+
+                source_parts.append(
+                    f"\n--- {name} ({document.get('file', '?')}:{document.get('line', '?')}) ---\n"
+                    f"{source}"
+                )
+
+                used_chars += len(
+                    source
+                )
+
+            parts.append(
+                "\n".join(source_parts)
+            )
+
+        return "\n\n".join(parts)
+
+    # ================================================================
+    # DEBUGGING
+    # ================================================================
 
     def print_context(
         self,
-        results: List[Dict[str, Any]],
-        query: Optional[str] = None,
+        context: Dict[str, Any],
     ) -> None:
 
-        context = self.build(
-            query or "",
-            results,
-        )
+        print()
+        print("=" * 70)
+        print("CODEBASEBRAIN CONTEXT")
+        print("=" * 70)
 
         print(
-            "\n"
-            + "=" * 70
-        )
-
-        print(
-            "CODEBASE CONTEXT"
-        )
-
-        print(
-            "=" * 70
-        )
-
-        if query:
-
-            print(
-                f"\nQUERY:\n{query}"
-            )
-
-        # --------------------------------------------------------
-        # Retrieved results
-        # --------------------------------------------------------
-
-        print(
-            "\nRETRIEVED RESULTS:"
-        )
-
-        for index, result in enumerate(
-            results,
-            start=1,
-        ):
-
-            if not isinstance(
-                result,
-                dict
-            ):
-
-                continue
-
-            print(
-                f"{index}. "
-                f"{result.get('qualified_name')}"
-            )
-
-        # --------------------------------------------------------
-        # Implementation paths
-        # --------------------------------------------------------
-
-        print(
-            "\nIMPLEMENTATION PATHS:"
-        )
-
-        for index, path in enumerate(
+            "\nQuery:",
             context.get(
-                "implementation_paths",
-                []
+                "query",
+                "",
             ),
-            start=1,
-        ):
-
-            print(
-                f"{index}. "
-                + " -> ".join(
-                    path
-                )
-            )
-
-        # --------------------------------------------------------
-        # Graph relationships
-        # --------------------------------------------------------
-
-        print(
-            "\nGRAPH RELATIONSHIPS:"
         )
 
-        shown = set()
+        print(
+            "\nRetrieved Results:"
+        )
 
-        for result in results:
+        for result in context.get(
+            "results",
+            [],
+        ):
 
-            if not isinstance(
-                result,
-                dict
-            ):
-
-                continue
-
-            node = result.get(
-                "qualified_name"
+            name = self._resolve_result_name(
+                result
             )
 
-            if not node:
+            print(
+                "  -",
+                name,
+            )
 
-                continue
+        print(
+            "\nExecution Flows:"
+        )
 
-            relationships = (
-                self.get_relationships_for_node(
-                    node
+        for flow in context.get(
+            "execution_flows",
+            [],
+        ):
+
+            root = flow.get(
+                "root"
+            )
+
+            print(
+                f"\n  ROOT: {root}"
+            )
+
+            control_flow = flow.get(
+                "control_flow",
+                [],
+            )
+
+            if control_flow:
+
+                formatted = (
+                    self._format_control_flow(
+                        control_flow,
+                        indent=4,
+                    )
                 )
+
+                for line in formatted:
+                    print(line)
+
+            calls = flow.get(
+                "calls",
+                [],
             )
 
-            for relationship in relationships:
+            for call in calls:
 
-                key = (
-                    relationship.get(
-                        "direction"
-                    ),
-                    relationship.get(
-                        "type"
-                    ),
-                    relationship.get(
-                        "source"
-                    ),
-                    relationship.get(
+                print(
+                    "    graph CALLS:",
+                    call.get(
                         "target"
                     ),
+                    "line=",
+                    call.get(
+                        "line"
+                    ),
                 )
-
-                if key in shown:
-
-                    continue
-
-                shown.add(
-                    key
-                )
-
-                direction = (
-                    relationship.get(
-                        "direction"
-                    )
-                )
-
-                edge_type = (
-                    relationship.get(
-                        "type"
-                    )
-                )
-
-                if direction == "incoming":
-
-                    print(
-                        f"{node} <- "
-                        f"{edge_type} - "
-                        f"{relationship.get('source')}"
-                    )
-
-                else:
-
-                    print(
-                        f"{node} - "
-                        f"{edge_type} -> "
-                        f"{relationship.get('target')}"
-                    )
 
         print(
-            "=" * 70
+            "\nImplementation Paths:"
         )
 
+        for item in context.get(
+            "implementation_paths",
+            [],
+        ):
 
-# ================================================================
-# Standalone test
-# ================================================================
+            print(
+                "  -",
+                " -> ".join(
+                    item.get(
+                        "path",
+                        [],
+                    )
+                ),
+            )
+
+        print()
+        print("=" * 70)
+
+    # ================================================================
+    # STANDALONE TEST
+    # ================================================================
+
 
 if __name__ == "__main__":
 
+    print(
+        "Testing ContextBuilder..."
+    )
+
     builder = ContextBuilder()
 
-    test_results = [
-        {
-            "qualified_name":
-                "Flask.full_dispatch_request",
-            "score": 1.0,
-        },
-        {
-            "qualified_name":
-                "Flask.dispatch_request",
-            "score": 0.9,
-        },
-        {
-            "qualified_name":
-                "Flask.preprocess_request",
-            "score": 0.8,
-        },
-    ]
+    print(
+        f"Loaded {len(builder.documents)} documents."
+    )
 
-    builder.print_context(
-        test_results,
-        query=(
-            "How does Flask dispatch "
-            "an incoming HTTP request?"
-        ),
+    print(
+        f"Loaded {len(builder.graph_nodes)} graph nodes."
+    )
+
+    print(
+        f"Loaded {len(builder._get_edges())} graph edges."
     )

@@ -71,7 +71,7 @@ def build_symbol_lookup(symbols):
     return lookup
 
 
-def build_graph(symbols):
+def build_graph(symbols, repository_path=REPOSITORY_PATH):
 
     nodes = symbols.copy()
 
@@ -81,9 +81,7 @@ def build_graph(symbols):
         symbols
     )
 
-    python_files = list(
-        REPOSITORY_PATH.rglob("*.py")
-    )
+    python_files = sorted(repository_path.rglob("*.py"))
 
     for file_path in python_files:
 
@@ -96,7 +94,7 @@ def build_graph(symbols):
         )
 
         relative_path = file_path.relative_to(
-            REPOSITORY_PATH
+            repository_path
         )
 
         for node in tree.body:

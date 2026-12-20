@@ -72,7 +72,7 @@ class BM25Retriever:
             document["text"],
         ])
 
-    def search(self, query, top_k=5):
+    def search(self, query, top_k=5, *, exact_names=()):
 
         query_tokens = tokenize(query)
 
@@ -80,9 +80,18 @@ class BM25Retriever:
             query_tokens
         )
 
+        terms = set(query_tokens)
+        matches = {
+            index: len(terms.intersection(frequencies))
+            for index, frequencies in enumerate(self.bm25.doc_freqs)
+        }
+        exact = {
+            index for index, document in enumerate(self.documents)
+            if document.get("module_qualified_name", "").lower() in exact_names
+        }
         ranked_indices = sorted(
-            range(len(scores)),
-            key=lambda i: scores[i],
+            (index for index in matches if matches[index] or index in exact),
+            key=lambda index: (index in exact, scores[index], matches[index]),
             reverse=True
         )
 

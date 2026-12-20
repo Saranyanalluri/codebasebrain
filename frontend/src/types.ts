@@ -1,0 +1,150 @@
+export type SourceSpec =
+  | { kind: "local"; path: string }
+  | { kind: "github"; url: string; subdirectory?: string | null };
+
+export interface RepositoryRecord {
+  id: string;
+  name: string;
+  source: SourceSpec;
+  created_at: string;
+  updated_at: string;
+  active_index_job_id: string | null;
+  last_job_id: string | null;
+  document_count: number;
+  edge_count: number;
+}
+
+export interface ProblemDetail {
+  code: string;
+  message: string;
+  details: Array<{ location: Array<string | number>; message: string }>;
+}
+
+export type JobStatus =
+  | "queued"
+  | "running"
+  | "cancelling"
+  | "cancelled"
+  | "failed"
+  | "succeeded";
+
+export interface JobRecord {
+  id: string;
+  repository_id: string;
+  status: JobStatus;
+  stage: string;
+  progress: number;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  error: ProblemDetail | null;
+}
+
+export interface Page<T> {
+  items: T[];
+  total: number;
+  offset: number;
+  limit: number;
+}
+
+export interface SymbolItem {
+  document_id: number;
+  symbol_id: string | null;
+  qualified_name: string;
+  module_qualified_name: string | null;
+  type: string;
+  file: string;
+  line: number;
+}
+
+export interface Citation extends SymbolItem {
+  end_line: number;
+  excerpt: string;
+  truncated: boolean;
+}
+
+export interface RetrievedSymbol {
+  document_id: number;
+  symbol_id: string | null;
+  qualified_name: string;
+  module_qualified_name: string | null;
+  file: string;
+  line: number;
+  sources: string[];
+  final_score: number;
+  rrf_score: number;
+  identifier_score: number;
+  name_match_score: number;
+  entity_match_score: number;
+  explanation: string[];
+}
+
+export interface QueryResponse {
+  repository_id: string;
+  index_job_id: string;
+  question: string;
+  answer: string;
+  answer_truncated: boolean;
+  primary_citation_document_id: number | null;
+  citations: Citation[];
+  results: RetrievedSymbol[];
+  query_id?: string | null;
+}
+
+export interface QueryHistoryRecord {
+  id: string;
+  repository_id: string;
+  index_job_id: string | null;
+  question: string;
+  top_k: number;
+  answer: string;
+  answer_truncated: boolean;
+  primary_citation_document_id: number | null;
+  result_count: number;
+  citation_count: number;
+  created_at: string;
+}
+
+export interface SavedAnswerRecord {
+  id: string;
+  repository_id: string;
+  index_job_id: string | null;
+  query_history_id: string | null;
+  title: string | null;
+  question: string;
+  answer: string;
+  answer_truncated: boolean;
+  primary_citation_document_id: number | null;
+  citations: Citation[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GraphNode {
+  symbol_id: string;
+  qualified_name: string;
+  module_qualified_name: string | null;
+  type: string;
+  file: string;
+  line: number;
+}
+
+export interface GraphEdge {
+  source: string;
+  target: string;
+  type: string;
+  file: string | null;
+  line: number | null;
+  resolution: string | null;
+  member: string | null;
+}
+
+export interface GraphResponse {
+  index_job_id: string;
+  schema_version: number;
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  total_edges: number;
+  offset: number;
+  limit: number;
+}
