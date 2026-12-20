@@ -1,0 +1,63 @@
+# Project state
+
+## v1.0.0 release verification — 2026-12-20
+
+All 35 backend tests passed, including six live MySQL tests. The frontend production build and all three authenticated Compose browser checks passed. The full Compose restart preserved ownership, repository metadata, the active index, query history, saved citations, and graph evidence. MySQL, FastAPI, and Nginx returned healthy after startup.
+
+The secret review covered the working tree, staged files, and 88 blobs reachable in pre-release history. It found no matches for the checked token/key signatures or local credential values. The npm audit found zero advisories. The rebuilt API and selected optional model packages had zero active PyPI advisories across 32 checked versions.
+
+The module-aware ranking regression and the Jinja named-template answer miss remain documented. The GitHub Actions workflow provides the hosted release check.
+
+## Latest handoff — Phase 6 verified locally
+
+All planned phases are complete. The authenticated frontend now signs in, registers accounts, sends bearer credentials to all repository operations, and clears the page session on sign-out or expiry. Vite and Nginx preserve the browser host for the API origin check. Citation inspection rejects a changed index.
+
+Verified on 2026-12-20 with 35 passing backend tests, including six on local MySQL 8.0.45, a production frontend build, and three Playwright tests passing on both Vite with an isolated API and the local Docker Compose deployment. All three Compose services reached healthy status. The hosted GitHub Actions run is pending a push. Phase 1's ranking and Jinja answer limitations remain open.
+
+## Phase 3–6 status
+
+- **Phase 3 (MySQL application metadata):** Complete and verified against an isolated local MySQL 8.0.45 instance (`127.0.0.1:3307`). Normalized SQLAlchemy 2.0 ORM schema (`users`, `repositories`, `indexing_jobs`, `query_history`, `saved_answers`, `saved_answer_citations`), PyMySQL connection pooling, Alembic migrations (`0001_initial_schema`, `0002_user_auth_columns`), and idempotent JSON-to-MySQL migration (`app/api/db/migrate_json.py`) are verified. `JsonCatalog` remains available as the default when no MySQL URL is configured, and retrieval indexes remain file-based.
+- **Phase 4 (Frontend):** Implemented in `frontend/` with React 19, TypeScript, Vite, and Tailwind CSS v4 (`tsc -b && vite build` passed).
+- **Phase 5 (Authentication & security):** Implemented optional PBKDF2-HMAC-SHA256 + signed HMAC-SHA256 bearer auth (`CODEBASEBRAIN_AUTH_ENABLED=true`), per-user repository ownership enforcement, and security response headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`).
+- **Phase 6 (Deployment & CI/CD):** Added `Dockerfile`, `frontend/Dockerfile`, `frontend/nginx.conf`, `docker-compose.yml`, and updated `.github/workflows/tests.yml` with MySQL 8.0 service tests and frontend build checks.
+
+All 35 backend tests (including 6 live MySQL integration tests and 2 auth/ownership tests), `tests.live_api_smoke`, and `frontend` production build pass.
+
+## Phase 2 status
+
+The local FastAPI service is implemented and verified. It exposes repository management, local and public GitHub ingestion, indexing jobs, cited queries, symbol search, graph inspection, and health and readiness. Swagger UI and OpenAPI describe the versioned endpoints. The CLI and its bundled indexes remain available.
+
+The service uses API-managed snapshots and a single-process JSON catalog behind a persistence interface. Jobs publish new indexes atomically and retain the prior published index when a rebuild fails or is cancelled. The API uses lexical retrieval and deterministic answers locally. Authentication and user ownership are part of Phase 5.
+
+Both loopback workflows, one for the local Flask checkout and one for a fresh public GitHub clone, completed registration, indexing, query, citation lookup, graph inspection, and deletion. Each indexed 404 documents and 656 graph edges. Job state and catalog persistence, concurrent requests, input limits, and failure paths are exercised by the API tests.
+
+## Phase 1 status
+
+The Python CLI and module-aware indexer are implemented and verified locally. The bundled Flask index and older graph format remain usable. Rebuilding into a fresh directory produces a version 2 graph with module-aware symbol and dependency edges. JSON and NumPy remain the retrieval storage.
+
+The resolver handles local definitions, common import aliases and re-exports, cross-file inheritance, and calls supported by static binding evidence. Unknown receivers, competing overrides, and shadowed bindings can leave calls unresolved. Legacy indexes retain their name-only graph semantics until rebuilt.
+
+## Verification
+
+| Check | Baseline | Module-aware |
+| --- | --- | --- |
+| Offline regression tests | 8 passing before Phase 1 | 12 passing |
+| Flask hybrid Recall@5 | 5/5 bundled | 5/5 rebuilt |
+| Flask hybrid MRR@5 | 0.667 bundled | 0.650 rebuilt |
+| Three-repository lexical Recall@5 | 9/9 legacy | 9/9 |
+| Three-repository lexical MRR@5 | 0.889 legacy | 0.833 |
+| Citation-and-fact answer checks | 8/9 legacy | 8/9 |
+
+The rebuilt Flask index contains 404 code documents and 656 graph edges. The Phase 1 ranking regression remains a known limitation. Lower MRR means some expected symbols moved down within the top five. The Jinja named-template case still selects a neighboring implementation as the primary answer in both versions. The measurements apply to the listed snapshots and questions.
+
+## Remaining phases
+
+| Phase | Status |
+| --- | --- |
+| 2. FastAPI | Complete and verified locally |
+| 3. MySQL application metadata | Complete and verified against isolated local MySQL 8.0.45 |
+| 4. React, TypeScript, and Tailwind frontend | Complete and verified (`tsc -b && vite build`) |
+| 5. Authentication and ingestion security | Complete and verified (PBKDF2 + HMAC-SHA256 bearer auth & ownership) |
+| 6. Deployment and full-stack testing | Complete (`Dockerfile`, `docker-compose.yml`, CI workflow, 35/35 tests) |
+
+Local development uses the offline answer generator and optional local MiniLM retrieval. The original passing tests and benchmark remain available. See [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md) for commands and acceptance checks.
