@@ -1,7 +1,8 @@
 """Create bounded Python snapshots without executing imported repositories."""
 
+from collections import Counter
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import os
 from pathlib import Path
 import shutil
@@ -20,12 +21,39 @@ from app.api.settings import Settings
 SKIP_DIRECTORIES = {"__pycache__", "venv", "node_modules"}
 
 
+@dataclass
+class PythonDiagnostics:
+    discovered: int = 0
+    accepted: int = 0
+    excluded: Counter[str] = field(default_factory=Counter)
+    failed: Counter[str] = field(default_factory=Counter)
+    examples: list[tuple[str, str, str]] = field(default_factory=list)
+
+    def reject(self, outcome, reason, path):
+        (self.excluded if outcome == "excluded" else self.failed)[reason] += 1
+        # Reserve space for failures even when every earlier entry was excluded.
+        if outcome == "failed" or len(self.examples) < 12:
+            self.examples.append((outcome, path[:300], reason))
+
+    def report(self):
+        return {
+            "discovered": self.discovered,
+            "accepted": self.accepted,
+            "excluded": sum(self.excluded.values()),
+            "failed": sum(self.failed.values()),
+            "exclusion_reasons": dict(self.excluded),
+            "failure_reasons": dict(self.failed),
+            "examples": self.examples,
+        }
+
+
 @dataclass(frozen=True)
 class JobBudget:
     settings: Settings
     workspace: Path
     cancelled: Event
     deadline: float
+    python: PythonDiagnostics = field(default_factory=PythonDiagnostics)
 
     def check(self):
         if self.cancelled.is_set():
@@ -95,7 +123,7 @@ class Snapshot:
     def __init__(self, root: Path, budget: JobBudget):
         self.root = root
         self.budget = budget
-        self.file_count = 0
+        self.python = budget.python
         self.entry_count = 0
         self.total_bytes = 0
 
@@ -105,9 +133,20 @@ class Snapshot:
         if self.entry_count > self.budget.settings.max_entries:
             raise ApiProblem(413, "entry_limit", "Repository contains too many entries.")
 
+    @contextmanager
+    def copying(self, path):
+        try:
+            yield
+        except ApiProblem as error:
+            self.python.reject("failed", error.code, path)
+            raise
+        except OSError:
+            self.python.reject("failed", "source_io_error", path)
+            raise
+
     def add(self, parts, source, size):
         settings = self.budget.settings
-        if self.file_count >= settings.max_files:
+        if self.python.accepted >= settings.max_files:
             raise ApiProblem(413, "file_count_limit", "Repository contains too many Python files.")
         if size > settings.max_file_bytes:
             raise ApiProblem(413, "file_size_limit", "A Python file exceeds the configured size limit.")
@@ -130,7 +169,7 @@ class Snapshot:
         except FileExistsError as error:
             raise ApiProblem(422, "duplicate_source_path", "Source paths collide on this filesystem.") from error
         self.total_bytes += size
-        self.file_count += 1
+        self.python.accepted += 1
 
 
 class Ingestion:
@@ -175,7 +214,7 @@ class Ingestion:
             snapshot = Snapshot(budget.workspace / "source" / name, budget)
             archive = self.clone_archive(source, budget)
             self.copy_archive(archive, prefix, snapshot)
-        if not snapshot.file_count:
+        if not snapshot.python.accepted:
             raise ApiProblem(422, "no_python_source", "No eligible Python files were found in the source.")
         budget.check_disk()
         return snapshot.root
@@ -191,17 +230,31 @@ class Ingestion:
                     snapshot.see_entry()
                     path = Path(entry.path)
                     parts = path.relative_to(selected).parts
-                    if excluded(parts):
-                        continue
+                    relative = "/".join(parts)
                     # DirEntry.stat can omit Windows file identity fields.
                     info = path.lstat()
+                    is_python = path.suffix == ".py" and not stat.S_ISDIR(info.st_mode)
+                    if is_python:
+                        snapshot.python.discovered += 1
+                    if excluded(parts):
+                        if is_python:
+                            snapshot.python.reject("excluded", "ignored_path", relative)
+                        continue
                     if is_link(path, info):
+                        if is_python:
+                            snapshot.python.reject("excluded", "non_regular_file", relative)
                         continue
                     if stat.S_ISDIR(info.st_mode):
                         directories.append(path)
-                    elif stat.S_ISREG(info.st_mode) and path.suffix == ".py":
-                        with self.open_local(path, info) as source:
-                            snapshot.add(safe_parts("/".join(parts)), source, info.st_size)
+                    elif is_python and stat.S_ISREG(info.st_mode):
+                        with snapshot.copying(relative), self.open_local(path, info) as source:
+                            try:
+                                safe = safe_parts(relative)
+                            except ValueError as error:
+                                raise ApiProblem(422, "unsafe_source_path", "The source contains an unsafe Python path.") from error
+                            snapshot.add(safe, source, info.st_size)
+                    elif is_python:
+                        snapshot.python.reject("excluded", "non_regular_file", relative)
 
     @staticmethod
     @contextmanager
@@ -254,15 +307,32 @@ class Ingestion:
 
     @staticmethod
     def copy_archive(archive, prefix, snapshot):
+        found = not prefix
         with tarfile.open(archive, mode="r|") as entries:
             for entry in entries:
                 snapshot.see_entry()
-                if not entry.isfile() or not entry.name.endswith(".py"):
+                parts = tuple(entry.name.split("/"))
+                inside = len(parts) > len(prefix) and parts[:len(prefix)] == prefix
+                found = found or inside or (entry.isdir() and parts == prefix)
+                if entry.isdir() or not entry.name.endswith(".py"):
                     continue
-                try:
-                    parts = safe_parts(entry.name)
-                except ValueError as error:
-                    raise ApiProblem(422, "unsafe_archive_path", "The Git snapshot contains an unsafe source path.") from error
-                if len(parts) > len(prefix) and parts[:len(prefix)] == prefix and not excluded(parts):
-                    with entries.extractfile(entry) as source:
-                        snapshot.add(parts[len(prefix):], source, entry.size)
+                snapshot.python.discovered += 1
+                with snapshot.copying(entry.name):
+                    try:
+                        parts = safe_parts(entry.name)
+                    except ValueError as error:
+                        raise ApiProblem(422, "unsafe_archive_path", "The Git snapshot contains an unsafe source path.") from error
+                    if not inside:
+                        snapshot.python.reject("excluded", "outside_subdirectory", entry.name)
+                    elif excluded(parts):
+                        snapshot.python.reject("excluded", "ignored_path", entry.name)
+                    elif not entry.isfile():
+                        snapshot.python.reject("excluded", "non_regular_file", entry.name)
+                    else:
+                        with entries.extractfile(entry) as source:
+                            snapshot.add(parts[len(prefix):], source, entry.size)
+        if not found:
+            raise ApiProblem(
+                422, "subdirectory_not_found",
+                f"The Git snapshot has no directory named {'/'.join(prefix)}. Register the source with the correct subdirectory or leave it blank.",
+            )

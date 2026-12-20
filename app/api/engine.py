@@ -29,6 +29,8 @@ def index_snapshot(source, budget):
         raise ApiProblem(422, "index_failed", "The Python indexer could not complete the snapshot.")
     result = json.loads(report.read_text(encoding="utf-8"))
     if status:
+        if result.get("file"):
+            budget.python.reject("failed", result["code"], result["file"])
         raise ApiProblem(422, result["code"], result["message"])
     return result["documents"], result["edges"]
 
@@ -142,6 +144,7 @@ def worker_main(source: Path, index: Path, report: Path):
         outcome = {
             "code": "invalid_python_source",
             "message": f"Python could not parse {location} at line {error.lineno or 1}.",
+            "file": location if file.is_relative_to(source) else None,
         }
     except (OSError, ValueError, UnicodeError, RecursionError):
         outcome = {

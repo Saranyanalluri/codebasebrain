@@ -1,6 +1,7 @@
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+import json
 import logging
 import secrets
 from threading import BoundedSemaphore, Event, RLock
@@ -10,7 +11,7 @@ from uuid import UUID, uuid4
 from app.api.auth import create_access_token, decode_access_token, hash_password, verify_password
 from app.api.engine import EngineIndex, index_snapshot
 from app.api.errors import ApiProblem, JobCancelled
-from app.api.ingestion import Ingestion, JobBudget
+from app.api.ingestion import Ingestion, JobBudget, PythonDiagnostics
 from app.api.schemas import (
     JobRecord,
     ProblemDetail,
@@ -179,11 +180,12 @@ class RepositoryService:
 
     def run_job(self, job_id, source, event):
         workspace = self.files.workspace(job_id)
+        diagnostics = PythonDiagnostics()
         published = False
         try:
             self.advance(job_id, event, "snapshotting", 10)
             workspace.mkdir()
-            budget = JobBudget(self.settings, workspace, event, time.monotonic() + self.settings.job_timeout)
+            budget = JobBudget(self.settings, workspace, event, time.monotonic() + self.settings.job_timeout, diagnostics)
             snapshot = self.ingestion.snapshot(source, budget)
             self.advance(job_id, event, "indexing", 55)
             documents, edges = index_snapshot(snapshot, budget)
@@ -200,7 +202,18 @@ class RepositoryService:
         except JobCancelled:
             self.finish_unsuccessful(job_id, event)
         except ApiProblem as error:
-            self.finish_unsuccessful(job_id, event, ProblemDetail(code=error.code, message=error.message))
+            counts = diagnostics.report()
+            details = [{
+                "location": ["Python files"],
+                "message": ", ".join(f"{counts[key]} {key}" for key in ("discovered", "accepted", "excluded", "failed")),
+            }]
+            details.extend({
+                "location": [path],
+                "message": f"{outcome}: {reason.replace('_', ' ')}",
+            } for outcome, path, reason in diagnostics.examples)
+            self.finish_unsuccessful(
+                job_id, event, ProblemDetail(code=error.code, message=error.message, details=details),
+            )
         except Exception:
             logger.exception("Indexing failed for job %s", job_id)
             self.finish_unsuccessful(
@@ -209,6 +222,7 @@ class RepositoryService:
                 ProblemDetail(code="index_failed", message="Indexing could not complete."),
             )
         finally:
+            logger.info("Python discovery for job %s: %s", job_id, json.dumps(diagnostics.report()))
             self.files.discard(workspace)
             if not published:
                 self.files.discard(self.files.index(job_id))

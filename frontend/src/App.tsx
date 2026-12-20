@@ -50,7 +50,7 @@ function Dashboard({ user, signOut }: { user: SignedInUser | null; signOut: () =
   const [regKind, setRegKind] = useState<"local" | "github">("local");
   const [regPath, setRegPath] = useState("flask/src/flask");
   const [regUrl, setRegUrl] = useState("https://github.com/pallets/flask");
-  const [regSubdir, setRegSubdir] = useState("src/flask");
+  const [regSubdir, setRegSubdir] = useState("");
   const [registering, setRegistering] = useState(false);
 
   // Jobs
@@ -176,6 +176,7 @@ function Dashboard({ user, signOut }: { user: SignedInUser | null; signOut: () =
             };
       const created = await api.registerRepository(regName.trim(), source);
       setRegName("");
+      setRegSubdir("");
       setShowRegister(false);
       await loadRepositories();
       setSelectedId(created.id);
@@ -399,12 +400,16 @@ function Dashboard({ user, signOut }: { user: SignedInUser | null; signOut: () =
                     required
                     placeholder="https://github.com/owner/repo"
                     value={regUrl}
-                    onChange={(e) => setRegUrl(e.target.value)}
+                    onChange={(e) => {
+                      const url = e.target.value;
+                      if (url.trim() !== regUrl.trim()) setRegSubdir("");
+                      setRegUrl(url);
+                    }}
                     className="w-full rounded-md bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-xs focus:outline-none focus:border-indigo-500"
                   />
                   <input
                     type="text"
-                    placeholder="Subdirectory (optional, e.g. src/flask)"
+                    placeholder="Subdirectory (optional, blank indexes the whole repo)"
                     value={regSubdir}
                     onChange={(e) => setRegSubdir(e.target.value)}
                     className="w-full rounded-md bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-xs focus:outline-none focus:border-indigo-500"
@@ -791,9 +796,12 @@ function Dashboard({ user, signOut }: { user: SignedInUser | null; signOut: () =
                             />
                           </div>
                           {job.error && (
-                            <p className="text-xs text-rose-300">
-                              {job.error.code}: {job.error.message}
-                            </p>
+                            <div className="space-y-1 text-xs text-rose-300">
+                              <p>{job.error.code}: {job.error.message}</p>
+                              {job.error.details?.map((detail, index) => (
+                                <p key={index}>{detail.location.join(" / ")}: {detail.message}</p>
+                              ))}
+                            </div>
                           )}
                         </div>
                       ))

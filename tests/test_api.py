@@ -183,6 +183,10 @@ class ApiTests(unittest.TestCase):
             job = self.wait_for_job(client, failed, "failed")
             self.assertEqual(job["error"]["code"], "invalid_python_source")
             self.assertIn("calculations.py at line 1", job["error"]["message"])
+            self.assertIn(
+                {"location": ["calculations.py"], "message": "failed: invalid python source"},
+                job["error"]["details"],
+            )
             self.assertNotIn(str(self.root), job["error"]["message"])
         with self.client() as client:
             repo_url = f"{API}/repositories/{repo}"
@@ -304,6 +308,10 @@ class ApiTests(unittest.TestCase):
             repo = self.register(client)
             error = self.wait_for_job(client, self.start(client, repo), "failed")["error"]
             self.assertEqual(error["code"], "file_size_limit")
+            self.assertIn(
+                {"location": ["calculations.py"], "message": "failed: file size limit"},
+                error["details"],
+            )
             response = client.post(f"{API}/repositories", json={
                 "name": "remote", "source": {"kind": "github", "url": "https://github.com/example/demo"},
             })
@@ -341,6 +349,52 @@ class ApiTests(unittest.TestCase):
             Ingestion.copy_archive(archive_path, (), snapshot)
         self.assertEqual(error.exception.code, "unsafe_archive_path")
         self.assertFalse(snapshot.root.exists())
+
+    def test_uppercase_github_repo_and_nested_packages_use_the_selected_root(self):
+        archive_path = self.root / "nested.tar"
+        with tarfile.open(archive_path, "w") as archive:
+            for path, source in {
+                "gnm/prediction/process.py": "from gnm.shape.model import shape\ndef predict():\n    return shape()\n",
+                "gnm/shape/model.py": "def shape():\n    return 42\n",
+                ".hidden/ignored.py": "this is never parsed",
+            }.items():
+                data = source.encode()
+                entry = tarfile.TarInfo(path)
+                entry.size = len(data)
+                archive.addfile(entry, BytesIO(data))
+
+        def register(client, prefix):
+            response = client.post(f"{API}/repositories", json={
+                "name": "Nested Python",
+                "source": {"kind": "github", "url": "https://github.com/example/GNM", "subdirectory": prefix},
+            })
+            self.assertEqual(response.status_code, 201, response.text)
+            self.assertEqual(response.json()["source"]["url"], "https://github.com/example/GNM.git")
+            return response.json()["id"]
+
+        with patch.object(Ingestion, "clone_archive", return_value=archive_path), self.client() as client:
+            bad = register(client, "src/flask")
+            error = self.wait_for_job(client, self.start(client, bad), "failed")["error"]
+            self.assertEqual(error["code"], "subdirectory_not_found")
+            self.assertIn("src/flask", error["message"])
+            self.assertIn("3 discovered, 0 accepted, 3 excluded, 0 failed", error["details"][0]["message"])
+            self.assertIn(
+                {"location": ["gnm/prediction/process.py"], "message": "excluded: outside subdirectory"},
+                error["details"],
+            )
+
+            repo = register(client, None)
+            self.wait_for_job(client, self.start(client, repo))
+            base = f"{API}/repositories/{repo}"
+            symbols = client.get(f"{base}/symbols").json()["items"]
+            self.assertEqual({symbol["file"] for symbol in symbols}, {
+                "gnm/prediction/process.py", "gnm/shape/model.py",
+            })
+            answer = client.post(f"{base}/query", json={"question": "Explain gnm.prediction.process.predict"}).json()
+            self.assertEqual(answer["citations"][0]["file"], "gnm/prediction/process.py")
+            graph = client.get(f"{base}/graph", params={"symbol_id": answer["citations"][0]["symbol_id"]}).json()
+            self.assertTrue(any(edge["type"] == "CALLS" and "gnm/shape/model.py" in edge["target"]
+                                for edge in graph["edges"]))
 
     def test_running_subprocess_obeys_job_deadline(self):
         budget = JobBudget(self.settings(), self.root, Event(), time.monotonic() + 1)

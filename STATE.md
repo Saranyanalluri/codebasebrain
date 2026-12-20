@@ -1,5 +1,17 @@
 # Project state
 
+## v1.0.1 release verification — 2026-12-20
+
+The deployed frontend clears the subdirectory when the GitHub URL changes, even before a registration is submitted. Production Docker images were verified through the browser with GNM (4,258 documents and 11,765 edges in 32.84 s) and Requests (707 documents and 1,025 edges in 4.24 s). FastAPI hit the default per-file cap and completed the full root at 512 KiB per file (6,042 documents and 6,042 edges in 24.12 s). PyTorch stopped at a deliberately configured 16 MiB staging limit in 14.85 s with the API still ready. The README records container memory and the actual GNM screenshot.
+
+All 36 backend tests and four browser tests passed. The container build passed. The Git secret scan found no matches, and both npm and PyPI reported zero active advisories within the checked scope. The v1.0.1 release record and hosted workflow runs are available from the [repository releases](https://github.com/Saranyanalluri/codebasebrain/releases) and [GitHub Actions](https://github.com/Saranyanalluri/codebasebrain/actions) pages.
+
+## GNM GitHub ingestion fix — 2026-12-20
+
+The GitHub registration form now defaults to the repository root. The released form sent `src/flask` after the URL was changed to `https://github.com/google/GNM`, so the archive filter excluded every Python file. Existing registrations with that path can be re-registered with the subdirectory field blank.
+
+The rebuilt Docker API indexed GNM from source alone. It accepted all 309 Python files and produced 4,258 documents and 11,765 graph edges. Cited answers, source lookup, symbol search, and call edges were verified in both `gnm/prediction` and `gnm/shape`. All 36 backend tests, including live MySQL, and four browser tests passed. The Flask, Click, and Jinja lexical benchmark held at 9/9 Recall@5 and 8/9 answer checks.
+
 ## v1.0.0 release verification — 2026-12-20
 
 All 35 backend tests passed, including six live MySQL tests. The frontend production build and all three authenticated Compose browser checks passed. The full Compose restart preserved ownership, repository metadata, the active index, query history, saved citations, and graph evidence. MySQL, FastAPI, and Nginx returned healthy after startup.

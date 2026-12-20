@@ -1,5 +1,19 @@
 # Development log
 
+## 2026-12-20 — Public ingestion release checks
+
+- Extended the GitHub form regression to change the repository URL while a previous subdirectory is still filled. The deployed browser cleared the value and indexed GNM from its root, verified its citation and call graph, and captured the new README screenshot. Requests also indexed from its root through the browser.
+- FastAPI hit `file_size_limit` at the default 256 KiB, including when scoped to `fastapi/`. Diagnostics identified `fastapi/routing.py`. A disposable Docker API indexed the full root with a 512 KiB per-file cap and verified symbol search and source citations. Compose now forwards this existing setting while preserving the 256 KiB default.
+- PyTorch returned `job_size_limit` at an isolated 16 MiB staging budget, created zero documents and edges, and left readiness healthy. The README records times, counts, and sampled memory or cgroup high-water marks. All scenarios used static source analysis.
+- Re-ran 36 backend and four browser tests, the frontend production build, the Git secret/ignore review, npm audit, and PyPI advisory checks for 32 deployed/optional Python package versions. No credential matches or active advisories appeared in the checked scope. The published v1.0.0 tag was preserved.
+
+## 2026-12-20 — GNM GitHub ingestion
+
+- Captured the released frontend's actual request carrying `src/flask` for the uppercase GNM URL. Reproduced `no_python_source` at snapshotting in an isolated container using the release image. The same clone and archive pipeline indexed successfully with a blank subdirectory. The repository-relative prefix filter, rather than recursive discovery, name casing, resource limits, AST parsing, or the Docker filesystem, accounted for the rejected files.
+- Removed the Flask-only prefill and reset the optional subdirectory after registration. A missing explicit directory now returns `subdirectory_not_found`. Job logs report discovered, accepted, excluded, and failed files with reason counts and bounded rejection examples. Failed job details are also visible in the UI. AST parse failures can count as accepted during snapshotting and failed during indexing.
+- The rebuilt Docker API found 309 files in GNM. The invalid scope excluded all 309; the root accepted all 309. Verified 4,258 documents, 11,765 edges, and citation, symbol, and call-edge lookups in prediction and shape. GNM was neither installed nor executed.
+- Verified all 36 backend tests including live MySQL, four Playwright tests, the production frontend build, and the unchanged 9/9 Recall@5 and 8/9 answer checks across Flask, Click, and Jinja. The local Compose deployment is healthy with the fix.
+
 ## 2026-12-20 — v1.0.0 release verification
 
 - Ran the 35-test backend regression suite, including six tests on dedicated MySQL, a production frontend build, and all three Playwright tests against the authenticated Compose deployment.

@@ -1,4 +1,4 @@
-# CodebaseBrain v1.0.0
+# CodebaseBrain v1.0.1
 
 CodebaseBrain helps developers understand an unfamiliar Python repository. It indexes definitions, imports, and statically resolved calls so you can ask how a feature works, inspect its dependencies, and check an answer against cited source lines. The bundled Flask index works immediately from the CLI.
 
@@ -21,11 +21,13 @@ CodebaseBrain helps developers understand an unfamiliar Python repository. It in
 
 ## Screenshots
 
-Captured from the authenticated Docker Compose frontend using the bundled browser test fixture.
+Captured from the deployed browser frontend using the browser test fixture and the public GNM repository.
 
 ![A CodebaseBrain answer with a primary citation and matching Python source](docs/screenshots/cited-answer.png)
 
 ![CodebaseBrain showing the source excerpt and static call edge for the selected symbol](docs/screenshots/dependency-graph.png)
+
+![The deployed CodebaseBrain frontend showing a cited answer from the GNM shape package](docs/screenshots/gnm-cited-answer.png)
 
 ## Run locally
 
@@ -252,7 +254,7 @@ docker compose up --build --wait
 
 The UI is at `http://127.0.0.1:5173` and FastAPI is at `http://127.0.0.1:8000`. Set `CODEBASEBRAIN_UI_PORT` or `CODEBASEBRAIN_API_PORT` to use different loopback ports. Set `CODEBASEBRAIN_REPOSITORIES_DIR` to change the read-only source mount.
 
-In the UI, create an account, register a directory under the source mount, and select **Index**. After the job succeeds, ask a question, open **Inspect Graph** on a citation, and use **Save Answer** to keep it in **History & Saved**. Use the source directory of a Python package, such as `flask/src/flask` if a Flask checkout is under the source mount. The public GitHub registration option can create that index directly.
+In the UI, create an account, register a directory under the source mount, and select **Index**. After the job succeeds, ask a question, open **Inspect Graph** on a citation, and use **Save Answer** to keep it in **History & Saved**. For public GitHub registration, leave **Subdirectory** blank to index the entire repository. Changing the repository URL clears the previous subdirectory. For a repository with larger Python files, set `CODEBASEBRAIN_MAX_FILE_BYTES` in `.env` and re-run `docker compose up --wait`.
 
 For host development, use Python 3.12 and Node.js 22. Run `python3.12 -m venv .venv` and `source .venv/bin/activate` on Linux/macOS, or `py -3.12 -m venv .venv` and `.\.venv\Scripts\Activate.ps1` on Windows. Then follow [Run the API](#run-the-api) and [Frontend](#frontend-react-typescript-tailwind-css).
 
@@ -267,6 +269,19 @@ The 2026-12-20 local verification passed 35 backend tests, including six live My
 | Flask, Click, and Jinja lexical Recall@5 | 9/9 | 9/9 |
 | Three-repository lexical mean reciprocal rank | 0.889 | 0.833 |
 | Citation-and-fact answer checks | 8/9 | 8/9 |
+
+### Public repository ingestion
+
+Measured locally on 2026-12-20. Time is the indexing job's elapsed time. Memory includes the API container and its workers, including file cache. These measurements describe individual runs.
+
+| Repository | Scope and outcome | Time | Documents | Graph edges | Peak container memory |
+| --- | --- | ---: | ---: | ---: | ---: |
+| [google/GNM](https://github.com/google/GNM) | Root, browser indexing, cited Q&A, and graph passed | 32.84 s | 4,258 | 11,765 | 394.5 MiB sampled |
+| [psf/requests](https://github.com/psf/requests) | Root, browser indexing passed | 4.24 s | 707 | 1,025 | 265.6 MiB sampled |
+| [fastapi/fastapi](https://github.com/fastapi/fastapi) | Root, indexing, symbol search, and citations passed with a 512 KiB per-file limit | 24.12 s | 6,042 | 6,042 | 373.3 MiB high-water mark |
+| [pytorch/pytorch](https://github.com/pytorch/pytorch) | Stopped at a 16 MiB staging budget and the API stayed ready | 14.85 s | 0 | 0 | 116.8 MiB high-water mark |
+
+At the default 256 KiB per-file limit, FastAPI returned `file_size_limit`. Restricting the scope to `fastapi/` still reached the same limit at `fastapi/routing.py`. No upstream packages were installed or executed.
 
 ```sh
 python -m unittest discover -v
