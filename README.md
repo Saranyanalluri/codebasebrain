@@ -260,7 +260,7 @@ For host development, use Python 3.12 and Node.js 22. Run `python3.12 -m venv .v
 
 ## Verification
 
-The 2026-12-20 local verification passed 35 backend tests, including six live MySQL tests, the frontend production build, and three Playwright tests against Docker Compose. See [the development log](DEVELOPMENT_LOG.md) for the verification scope.
+The v1.0.1 local verification passed 36 backend tests, including six live MySQL tests, the frontend production build, and four Playwright tests. The deployed browser checks below exercised the production Docker images. See [the development log](DEVELOPMENT_LOG.md) for the verification scope.
 
 | Benchmark | Legacy or bundled | Module-aware rebuild |
 | --- | ---: | ---: |
