@@ -1,5 +1,6 @@
 """Adapter between API operations and the existing Python engine."""
 
+import argparse
 import json
 import os
 from pathlib import Path
@@ -9,7 +10,7 @@ from app.api.errors import ApiProblem
 from app.api.schemas import Citation, GraphEdge, GraphNode, GraphResponse, Page, Symbol
 from app.context_builder import ContextBuilder
 from app.hybrid_retriever import HybridRetriever
-from app.index_repository import build_index
+from app.index_repository import update_index
 from app.llm_answer_generator import LLMAnswerGenerator
 
 
@@ -21,10 +22,17 @@ def index_snapshot(source, budget):
     env = os.environ.copy()
     env["PYTHONPATH"] = str(PROJECT_ROOT)
     env["PYTHONNOUSERSITE"] = "1"
-    status = budget.run([
+    command = [
         sys.executable, "-P", "-m", "app.api.engine", str(source),
         str(budget.workspace / "index"), str(report),
-    ], env=env)
+    ]
+    if budget.previous_index is not None:
+        command.extend(("--previous", str(budget.previous_index)))
+    if budget.full_rebuild:
+        command.append("--full")
+    if budget.settings.index_embeddings:
+        command.append("--embeddings")
+    status = budget.run(command, env=env)
     if not report.is_file():
         raise ApiProblem(422, "index_failed", "The Python indexer could not complete the snapshot.")
     result = json.loads(report.read_text(encoding="utf-8"))
@@ -32,7 +40,7 @@ def index_snapshot(source, budget):
         if result.get("file"):
             budget.python.reject("failed", result["code"], result["file"])
         raise ApiProblem(422, result["code"], result["message"])
-    return result["documents"], result["edges"]
+    return result["documents"], result["edges"], result["stats"]
 
 
 class EngineIndex:
@@ -134,10 +142,15 @@ class EngineIndex:
         )
 
 
-def worker_main(source: Path, index: Path, report: Path):
+def worker_main(source: Path, index: Path, report: Path, previous=None, full=False, embeddings=False):
     try:
-        documents, edges = build_index(source, index)
-        outcome = {"documents": documents, "edges": edges}
+        metadata = report.with_name("git-metadata.json")
+        git = json.loads(metadata.read_text(encoding="utf-8")) if metadata.is_file() else {}
+        documents, edges, stats = update_index(
+            source, index, previous=previous, full=full, embeddings=embeddings,
+            revision=git.get("revision"), git_renames=git.get("renames", ()),
+        )
+        outcome = {"documents": documents, "edges": edges, "stats": stats}
     except SyntaxError as error:
         file = Path(error.filename or "")
         location = file.relative_to(source).as_posix() if file.is_relative_to(source) else "Python source"
@@ -146,7 +159,9 @@ def worker_main(source: Path, index: Path, report: Path):
             "message": f"Python could not parse {location} at line {error.lineno or 1}.",
             "file": location if file.is_relative_to(source) else None,
         }
-    except (OSError, ValueError, UnicodeError, RecursionError):
+    except ImportError:
+        outcome = {"code": "embeddings_unavailable", "message": "Install the optional local model dependencies."}
+    except (OSError, ValueError, RecursionError):
         outcome = {
             "code": "index_failed",
             "message": "The snapshot could not be indexed. Check that it has supported Python definitions.",
@@ -156,4 +171,10 @@ def worker_main(source: Path, index: Path, report: Path):
 
 
 if __name__ == "__main__":
-    raise SystemExit(worker_main(*(Path(value) for value in sys.argv[1:])))
+    parser = argparse.ArgumentParser()
+    for argument in ("source", "index", "report"):
+        parser.add_argument(argument, type=Path)
+    parser.add_argument("--previous", type=Path)
+    parser.add_argument("--full", action="store_true")
+    parser.add_argument("--embeddings", action="store_true")
+    raise SystemExit(worker_main(**vars(parser.parse_args())))

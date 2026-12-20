@@ -322,6 +322,7 @@ class MySqlLiveIntegrationTests(unittest.TestCase):
                     break
                 time.sleep(0.05)
             self.assertEqual(job["status"], "succeeded")
+            self.assertEqual(job["stats"]["mode"], "full")
 
             query_resp = client.post(
                 f"{API}/repositories/{repo_id}/query",
@@ -352,6 +353,8 @@ class MySqlLiveIntegrationTests(unittest.TestCase):
             persisted_repo = client2.get(f"{API}/repositories/{repo_id}")
             self.assertEqual(persisted_repo.status_code, 200)
             self.assertEqual(persisted_repo.json()["document_count"], 2)
+            persisted_job = client2.get(f"{API}/jobs/{job['id']}").json()
+            self.assertEqual(persisted_job["stats"], job["stats"])
 
             persisted_history = client2.get(f"{API}/repositories/{repo_id}/queries").json()
             self.assertEqual(persisted_history["total"], 1)

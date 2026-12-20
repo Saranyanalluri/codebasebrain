@@ -3,8 +3,10 @@
 from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+import json
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import stat
@@ -54,6 +56,8 @@ class JobBudget:
     cancelled: Event
     deadline: float
     python: PythonDiagnostics = field(default_factory=PythonDiagnostics)
+    previous_index: Path | None = None
+    full_rebuild: bool = False
 
     def check(self):
         if self.cancelled.is_set():
@@ -214,8 +218,10 @@ class Ingestion:
             snapshot = Snapshot(budget.workspace / "source" / name, budget)
             archive = self.clone_archive(source, budget)
             self.copy_archive(archive, prefix, snapshot)
-        if not snapshot.python.accepted:
+            self.git_metadata(archive, prefix, snapshot)
+        if not snapshot.python.accepted and budget.previous_index is None:
             raise ApiProblem(422, "no_python_source", "No eligible Python files were found in the source.")
+        snapshot.root.mkdir(parents=True, exist_ok=True)
         budget.check_disk()
         return snapshot.root
 
@@ -272,7 +278,7 @@ class Ingestion:
             yield source
 
     @staticmethod
-    def clone_archive(source: GitHubSource, budget):
+    def git_context(budget):
         git = shutil.which("git")
         if not git:
             raise ApiProblem(503, "git_missing", "Git is required for GitHub ingestion.")
@@ -291,6 +297,11 @@ class Ingestion:
             git, "-c", "credential.helper=", "-c", "http.followRedirects=false",
             "-c", "protocol.allow=never", "-c", "protocol.https.allow=always",
         ]
+        return command, env
+
+    @staticmethod
+    def clone_archive(source: GitHubSource, budget):
+        command, env = Ingestion.git_context(budget)
         checkout = budget.workspace / "remote"
         if budget.run([
             *command, "clone", "--depth=1", "--single-branch", "--no-tags",
@@ -304,6 +315,47 @@ class Ingestion:
         ], env=env):
             raise ApiProblem(422, "archive_failed", "Could not read the cloned Git snapshot.")
         return archive
+
+    @staticmethod
+    def git_metadata(archive, prefix, snapshot):
+        from app.index_repository import read_manifest
+
+        budget = snapshot.budget
+        with tarfile.open(archive, mode="r|") as entries:
+            entries.next()
+            revision = entries.pax_headers.get("comment", "")
+        if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", revision):
+            return
+
+        metadata = {"revision": revision, "renames": []}
+        previous = read_manifest(budget.previous_index)
+        before = previous.get("revision") if previous else None
+        if isinstance(before, str) and before != revision and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", before):
+            paths = {path.relative_to(snapshot.root).as_posix() for path in snapshot.root.rglob("*.py")}
+            old = previous["files"].keys()
+            # A rename requires both a missing path and a new one. Avoid fetching
+            # the previous commit for ordinary edits and no-op jobs.
+            if old - paths and paths - old:
+                command, env = Ingestion.git_context(budget)
+                checkout = budget.workspace / "remote"
+                git = [*command, "-C", str(checkout)]
+                diff = budget.workspace / "git-renames"
+                if budget.run([*git, "cat-file", "-e", f"{before}^{{commit}}"], env=env) == 0 or budget.run(
+                    [*git, "fetch", "--depth=1", "--no-tags", "origin", before], env=env,
+                ) == 0:
+                    if budget.run([
+                        *git, "diff", "--no-ext-diff", "--no-textconv", "--name-status", "-z",
+                        "--find-renames", "-l200", "--diff-filter=R", f"--output={diff}", before, revision, "--",
+                    ], env=env) == 0:
+                        fields = diff.read_bytes().decode("utf-8", errors="surrogateescape").rstrip("\0").split("\0")
+                        scope = "/".join(prefix) + "/" if prefix else ""
+                        metadata["renames"] = [
+                            (a[len(scope):], b[len(scope):])
+                            for status, a, b in zip(fields[::3], fields[1::3], fields[2::3])
+                            if status.startswith("R") and a.startswith(scope) and b.startswith(scope)
+                            and a[len(scope):] in old and b[len(scope):] in paths
+                        ]
+        (budget.workspace / "git-metadata.json").write_text(json.dumps(metadata), encoding="utf-8")
 
     @staticmethod
     def copy_archive(archive, prefix, snapshot):

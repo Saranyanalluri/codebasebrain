@@ -25,6 +25,7 @@ class Settings:
     job_timeout: int = 180
     max_request_bytes: int = 16384
     github_enabled: bool = True
+    index_embeddings: bool = False
     storage_backend: str = "auto"
     database_url: str | None = None
     db_host: str = "127.0.0.1"
@@ -116,7 +117,7 @@ class Settings:
             "db_port", "db_pool_size", "db_max_overflow", "db_pool_recycle", "db_pool_timeout",
             "auth_token_ttl_seconds",
         }
-        bool_fields = {"github_enabled", "db_echo", "auth_enabled"}
+        bool_fields = {"github_enabled", "index_embeddings", "db_echo", "auth_enabled"}
         uppercase_fields = {"log_level"}
         for field, default in vars(defaults).items():
             value = os.getenv(prefix + field.upper())

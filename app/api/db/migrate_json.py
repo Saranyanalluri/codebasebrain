@@ -106,6 +106,8 @@ def migrate_catalog_state(
                     error_code=job.error.code if job.error else None,
                     error_message=job.error.message if job.error else None,
                     error_details_json=error_details,
+                    requested_mode=job.requested_mode,
+                    stats_json=job.stats.model_dump() if job.stats else None,
                     created_at=_to_db_dt(job.created_at),
                     started_at=_to_db_dt(job.started_at),
                     finished_at=_to_db_dt(job.finished_at),

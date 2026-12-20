@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from importlib.util import resolve_name
 from pathlib import Path
 import symtable
-from tokenize import open as open_python
 
 
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -24,6 +23,36 @@ class Module:
     @property
     def id(self):
         return f"module:{self.file}"
+
+    def graph_node(self):
+        return {
+            "symbol_id": self.id, "qualified_name": self.name, "module": self.name,
+            "type": "module", "file": self.file, "line": 1,
+        }
+
+
+def module_identity(file, root_package):
+    parts = Path(file).with_suffix("").parts
+    is_package = parts[-1] == "__init__"
+    if is_package:
+        parts = parts[:-1]
+    if root_package:
+        parts = (root_package, *parts)
+    name = ".".join(parts)
+    return name, name if is_package else name.rpartition(".")[0]
+
+
+def module_sources(repository_path):
+    return {
+        path.relative_to(repository_path).as_posix(): path
+        for path in sorted(repository_path.rglob("*.py"))
+        if path.resolve().is_relative_to(repository_path)
+    }
+
+
+def parse_module(path, file, root_package, source, tree):
+    name, package = module_identity(file, root_package)
+    return Module(name, file, package, tree, symtable.symtable(source, str(path), "exec"))
 
 
 @dataclass(frozen=True)
@@ -139,7 +168,7 @@ def global_writes(scope):
 
 
 class ModuleGraph:
-    def __init__(self, repository_path, symbols):
+    def __init__(self, modules, symbols):
         self.modules = {}
         self.names = defaultdict(list)
         self.symbols = {}
@@ -153,28 +182,9 @@ class ModuleGraph:
         self.children = defaultdict(set)
         self.edges = []
 
-        root_package = (repository_path / "__init__.py").is_file()
-        for path in sorted(repository_path.rglob("*.py")):
-            if not path.resolve().is_relative_to(repository_path):
-                continue
-            relative = path.relative_to(repository_path)
-            parts = relative.with_suffix("").parts
-            is_package = parts[-1] == "__init__"
-            if is_package:
-                parts = parts[:-1]
-            if root_package:
-                parts = (repository_path.name, *parts)
-            name = ".".join(parts)
-            package = name if is_package else name.rpartition(".")[0]
-            with open_python(path) as source_file:
-                source = source_file.read()
-            module = Module(
-                name, relative.as_posix(), package,
-                ast.parse(source, filename=str(path)),
-                symtable.symtable(source, str(path), "exec"),
-            )
+        for module in modules:
             self.modules[module.file] = module
-            self.names[name].append(module)
+            self.names[module.name].append(module)
 
         for symbol in symbols:
             file = Path(symbol["file"]).as_posix()
@@ -207,17 +217,7 @@ class ModuleGraph:
                 elif isinstance(node, FUNCTIONS):
                     self.collect_calls(module, node, child_scope(module.scope, node))
 
-        nodes = [
-            {
-                "symbol_id": module.id,
-                "qualified_name": module.name,
-                "module": module.name,
-                "type": "module",
-                "file": module.file,
-                "line": 1,
-            }
-            for module in self.modules.values()
-        ]
+        nodes = [module.graph_node() for module in self.modules.values()]
         return {"schema_version": 2, "nodes": [*self.symbols.values(), *nodes], "edges": self.edges}
 
     def unique_module(self, name):

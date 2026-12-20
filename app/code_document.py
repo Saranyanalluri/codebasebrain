@@ -34,6 +34,10 @@ def get_ast_nodes(file_path):
         source = source_file.read()
     tree = ast.parse(source, filename=str(file_path))
 
+    return source_nodes(source, tree)
+
+
+def source_nodes(source, tree):
     nodes = {}
 
     for node in ast.walk(tree):
@@ -93,12 +97,13 @@ def read_symbol_source(symbol, repository_path=REPOSITORY_PATH, parse_file=get_a
     )
 
 
-def build_documents(symbols=None, repository_path=REPOSITORY_PATH, *, strict=False):
+def build_documents(symbols=None, repository_path=REPOSITORY_PATH, *, strict=False, parse_file=None):
     if symbols is None:
         symbols = load_symbols()
 
     documents = []
-    parse_file = cache(get_ast_nodes)
+    if parse_file is None:
+        parse_file = cache(get_ast_nodes)
 
     for index, symbol in enumerate(
         symbols

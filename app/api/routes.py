@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response
 
 from app.api.errors import ApiProblem
 from app.api.schemas import (
-    Citation, ErrorResponse, GraphResponse, JobRecord, Page, QueryHistoryRecord, QueryRequest,
+    Citation, ErrorResponse, GraphResponse, IndexRequest, JobRecord, Page, QueryHistoryRecord, QueryRequest,
     QueryResponse, RepositoryCreate, RepositoryRecord, SavedAnswerCreate, SavedAnswerRecord, Symbol,
     TokenResponse, UserLogin, UserRecord, UserRegister,
 )
@@ -100,8 +100,8 @@ def delete_repository(repo_id: UUID, backend: Service, owner_id: OwnerId):
 
 
 @router.post("/repositories/{repo_id}/jobs", response_model=JobRecord, status_code=202, tags=["Indexing"])
-def start_job(repo_id: UUID, response: Response, backend: Service, owner_id: OwnerId):
-    job = backend.start_job(repo_id, owner_id=owner_id)
+def start_job(repo_id: UUID, response: Response, backend: Service, owner_id: OwnerId, request: IndexRequest | None = None):
+    job = backend.start_job(repo_id, owner_id=owner_id, mode=request.mode if request else "incremental")
     response.headers["Location"] = f"/api/v1/jobs/{job.id}"
     return job
 

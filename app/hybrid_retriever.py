@@ -32,19 +32,14 @@ class HybridRetriever:
 
             self.documents = json.load(file)
 
-        if not self.documents:
-            raise ValueError("The code document index is empty.")
-
         # --------------------------------------------------
         # Initialize retrievers
         # --------------------------------------------------
 
-        self.bm25 = BM25Retriever(
-            self.documents
-        )
+        self.bm25 = BM25Retriever(self.documents) if self.documents else None
 
         self.semantic = None
-        if use_semantic:
+        if use_semantic and self.documents:
             from app.semantic_retriever import SemanticRetriever
 
             self.semantic = SemanticRetriever(documents_path)
@@ -215,6 +210,8 @@ class HybridRetriever:
         rrf_k=60,
         identifier_weight=0.02
     ):
+        if self.bm25 is None:
+            return []
 
         # --------------------------------------------------
         # 1. Expand query

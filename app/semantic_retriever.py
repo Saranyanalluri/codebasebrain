@@ -16,7 +16,7 @@ CACHE_FORMAT = 1
 
 
 class SemanticRetriever:
-    def __init__(self, documents_path=DOCUMENTS_PATH):
+    def __init__(self, documents_path=DOCUMENTS_PATH, *, previous_index=None, local_files_only=False):
         from sentence_transformers import SentenceTransformer
 
         documents_path = Path(documents_path)
@@ -29,15 +29,58 @@ class SemanticRetriever:
             MODEL_NAME,
             revision=MODEL_REVISION,
             device="cpu",
+            local_files_only=local_files_only,
         )
         cache_path = documents_path.with_suffix(".embeddings.npz")
-        fingerprint = f"{CACHE_FORMAT}:{MODEL_REVISION}:{hashlib.sha256(source).hexdigest()}"
+        fingerprint = self._fingerprint(source)
         shape = (len(self.documents), self.model.get_embedding_dimension())
         self.embeddings = self._load_cache(cache_path, fingerprint, shape)
+        self.cache_hits = len(self.documents)
+        self.cache_misses = 0
         if self.embeddings is None:
-            texts = [self._build_search_text(document) for document in self.documents]
-            self.embeddings = self.model.encode(texts, normalize_embeddings=True)
+            previous = self._previous_vectors(previous_index, documents_path, shape[1])
+            self.embeddings = np.empty(shape, dtype=np.float32)
+            missing = {}
+            for index, document in enumerate(self.documents):
+                text = self._build_search_text(document)
+                vector = previous.get(self._text_hash(text)) if previous else None
+                if vector is None:
+                    missing[index] = text
+                else:
+                    self.embeddings[index] = vector
+            self.cache_misses = len(missing)
+            self.cache_hits -= self.cache_misses
+            if missing:
+                self.embeddings[list(missing)] = self.model.encode(
+                    list(missing.values()), normalize_embeddings=True,
+                )
             self._save_cache(cache_path, fingerprint)
+
+    @staticmethod
+    def _fingerprint(source):
+        return f"{CACHE_FORMAT}:{MODEL_REVISION}:{hashlib.sha256(source).hexdigest()}"
+
+    @staticmethod
+    def _text_hash(text):
+        return hashlib.sha256(text.encode("utf-8")).digest()
+
+    def _previous_vectors(self, previous_index, documents_path, dimension):
+        if previous_index is None:
+            return {}
+        file = previous_index / documents_path.name
+        try:
+            source = file.read_bytes()
+            documents = json.loads(source)
+            vectors = self._load_cache(
+                file.with_suffix(".embeddings.npz"), self._fingerprint(source),
+                (len(documents), dimension),
+            )
+            if vectors is not None:
+                return {self._text_hash(self._build_search_text(doc)): vector
+                        for doc, vector in zip(documents, vectors, strict=True)}
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        return {}
 
     @staticmethod
     def _load_cache(path, fingerprint, shape):

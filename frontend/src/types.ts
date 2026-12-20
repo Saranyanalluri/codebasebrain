@@ -28,6 +28,25 @@ export type JobStatus =
   | "failed"
   | "succeeded";
 
+export type IndexMode = "incremental" | "full";
+
+export interface IndexStats {
+  mode: IndexMode;
+  fallback_reason: string | null;
+  source_revision: string | null;
+  added_files: number;
+  modified_files: number;
+  deleted_files: number;
+  renamed_files: number;
+  unchanged_files: number;
+  graph_files_rebuilt: number;
+  reused_documents: number;
+  embeddings_enabled: boolean;
+  embedding_hits: number;
+  embedding_misses: number;
+  duration_seconds: number;
+}
+
 export interface JobRecord {
   id: string;
   repository_id: string;
@@ -38,6 +57,8 @@ export interface JobRecord {
   started_at: string | null;
   finished_at: string | null;
   error: ProblemDetail | null;
+  requested_mode: IndexMode;
+  stats: IndexStats | null;
 }
 
 export interface Page<T> {

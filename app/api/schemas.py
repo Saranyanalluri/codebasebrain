@@ -103,6 +103,28 @@ class ErrorResponse(BaseModel):
 
 JobStatus = Literal["queued", "running", "cancelling", "cancelled", "failed", "succeeded"]
 ACTIVE_JOB_STATUSES = {"queued", "running", "cancelling"}
+IndexMode = Literal["incremental", "full"]
+
+
+class IndexRequest(StrictModel):
+    mode: IndexMode = "incremental"
+
+
+class IndexStats(BaseModel):
+    mode: IndexMode
+    fallback_reason: str | None
+    source_revision: str | None
+    added_files: int
+    modified_files: int
+    deleted_files: int
+    renamed_files: int
+    unchanged_files: int
+    graph_files_rebuilt: int
+    reused_documents: int
+    embeddings_enabled: bool
+    embedding_hits: int
+    embedding_misses: int
+    duration_seconds: float
 
 
 class JobRecord(BaseModel):
@@ -115,6 +137,8 @@ class JobRecord(BaseModel):
     started_at: datetime | None = None
     finished_at: datetime | None = None
     error: ProblemDetail | None = None
+    requested_mode: IndexMode = "incremental"
+    stats: IndexStats | None = None
 
 
 class Page[T](BaseModel):

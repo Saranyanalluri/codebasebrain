@@ -1,5 +1,13 @@
 # Project state
 
+## v1.1.0 release — Phase 7 incremental indexing
+
+Implemented on `feature/incremental-indexing`. The API, CLI, and frontend support incremental updates and an explicit full rebuild. Indexes contain versioned content hashes, and GitHub jobs record their source revision and use Git rename metadata when available. Unchanged documents and exact MiniLM inputs are reused. Conservative graph invalidation follows connected imports, additions, deletions, and inheritance, and removes stale symbols and edges. The existing active index stays queryable on cancellation or publication failure. MySQL revision `0003_indexing_job_stats` persists job statistics.
+
+Phase 7 is verified. All 46 backend tests, including live MySQL, and all four Playwright tests passed. The frontend production build and Compose readiness passed. Public GNM re-indexed the same Git revision with all 4,258 documents reused and zero graph files rebuilt. Flask and GNM produced identical lexical indexes and rankings against clean rebuilds. MiniLM reused 404 of 407 Flask vectors and 4,258 of 4,261 GNM vectors, with maximum absolute differences of `5.96e-8` and `7.45e-8` versus the clean rebuilds. The tool host interrupted the GNM clean MiniLM timing. That rebuild completed and verified parity. See the [benchmark results](README.md#incremental-indexing-benchmark).
+
+The measured Flask MiniLM update took 60.44% less wall time. The measured GNM lexical update took 39.60% longer. Hosted checks are recorded in [GitHub Actions](https://github.com/Saranyanalluri/codebasebrain/actions).
+
 ## v1.0.1 release verification — 2026-12-20
 
 The deployed frontend clears the subdirectory when the GitHub URL changes, even before a registration is submitted. Production Docker images were verified through the browser with GNM (4,258 documents and 11,765 edges in 32.84 s) and Requests (707 documents and 1,025 edges in 4.24 s). FastAPI hit the default per-file cap and completed the full root at 512 KiB per file (6,042 documents and 6,042 edges in 24.12 s). PyTorch stopped at a deliberately configured 16 MiB staging limit in 14.85 s with the API still ready. The README records container memory and the actual GNM screenshot.

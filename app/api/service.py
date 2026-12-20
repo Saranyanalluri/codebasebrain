@@ -13,6 +13,7 @@ from app.api.engine import EngineIndex, index_snapshot
 from app.api.errors import ApiProblem, JobCancelled
 from app.api.ingestion import Ingestion, JobBudget, PythonDiagnostics
 from app.api.schemas import (
+    IndexStats,
     JobRecord,
     ProblemDetail,
     QueryHistoryRecord,
@@ -139,15 +140,15 @@ class RepositoryService:
                 self.cache.pop(active_index_id, None)
                 self.files.discard(self.files.index(active_index_id))
 
-    def start_job(self, repo_id, owner_id: UUID | None = None):
+    def start_job(self, repo_id, owner_id: UUID | None = None, *, mode="incremental"):
         with self.lock:
             if len(self.events) >= self.settings.max_pending_jobs:
                 raise ApiProblem(429, "job_queue_full", "The indexing queue is full. Try again later.")
             repository = self._require_owned_repository(repo_id, owner_id)
-            job = JobRecord(id=uuid4(), repository_id=repo_id, created_at=now())
+            job = JobRecord(id=uuid4(), repository_id=repo_id, created_at=now(), requested_mode=mode)
             created = self.catalog.create_job(repo_id, job, JOB_HISTORY_LIMIT)
             event = self.events[created.id] = Event()
-            self.pool.submit(self.run_job, created.id, repository.source, event)
+            self.pool.submit(self.run_job, created, repository, event)
             return created
 
     def job(self, job_id, owner_id: UUID | None = None):
@@ -178,23 +179,33 @@ class RepositoryService:
                 raise JobCancelled()
             self.catalog.advance_job(job_id, stage, progress, now())
 
-    def run_job(self, job_id, source, event):
+    def run_job(self, job, repository, event):
+        job_id = job.id
         workspace = self.files.workspace(job_id)
         diagnostics = PythonDiagnostics()
-        published = False
+        moved = False
+        completed = False
+        started = time.monotonic()
         try:
             self.advance(job_id, event, "snapshotting", 10)
             workspace.mkdir()
-            budget = JobBudget(self.settings, workspace, event, time.monotonic() + self.settings.job_timeout, diagnostics)
-            snapshot = self.ingestion.snapshot(source, budget)
+            active = repository.active_index_job_id
+            budget = JobBudget(
+                self.settings, workspace, event, started + self.settings.job_timeout, diagnostics,
+                previous_index=self.files.index(active) if active is not None else None,
+                full_rebuild=job.requested_mode == "full",
+            )
+            snapshot = self.ingestion.snapshot(repository.source, budget)
             self.advance(job_id, event, "indexing", 55)
-            documents, edges = index_snapshot(snapshot, budget)
+            documents, edges, stats = index_snapshot(snapshot, budget)
             self.advance(job_id, event, "publishing", 95)
             with self.lock:
                 budget.check()
                 self.files.publish(job_id)
-                previous = self.catalog.complete_job(job_id, now(), documents, edges)
-                published = True
+                moved = True
+                stats["duration_seconds"] = round(time.monotonic() - started, 3)
+                previous = self.catalog.complete_job(job_id, now(), documents, edges, IndexStats(**stats))
+                completed = True
                 if previous:
                     self.cache.pop(previous, None)
                     self.files.discard(self.files.index(previous))
@@ -224,9 +235,15 @@ class RepositoryService:
         finally:
             logger.info("Python discovery for job %s: %s", job_id, json.dumps(diagnostics.report()))
             self.files.discard(workspace)
-            if not published:
-                self.files.discard(self.files.index(job_id))
             with self.lock:
+                if moved and not completed:
+                    # A database failure during commit can leave its outcome unclear.
+                    # Keep the candidate if we cannot confirm that it is inactive.
+                    try:
+                        if self.catalog.get_repository(repository.id).active_index_job_id != job_id:
+                            self.files.discard(self.files.index(job_id))
+                    except Exception:
+                        logger.warning("Could not confirm publication state for %s", job_id)
                 self.events.pop(job_id, None)
 
     def finish_unsuccessful(self, job_id, event, error=None):

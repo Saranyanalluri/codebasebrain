@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from app.api.errors import ApiProblem
 from app.api.schemas import (
     ACTIVE_JOB_STATUSES,
+    IndexStats,
     JobRecord,
     Page,
     ProblemDetail,
@@ -64,6 +65,7 @@ class Catalog(Protocol):
         finished_at: datetime,
         document_count: int,
         edge_count: int,
+        stats: IndexStats | None = None,
     ) -> UUID | None: ...
     def fail_job(
         self,
@@ -298,6 +300,7 @@ class JsonCatalog:
         finished_at: datetime,
         document_count: int,
         edge_count: int,
+        stats: IndexStats | None = None,
     ) -> UUID | None:
         state = self.read()
         job = self._find_job(state, job_id)
@@ -310,6 +313,7 @@ class JsonCatalog:
         job.status = job.stage = "succeeded"
         job.progress = 100
         job.finished_at = finished_at
+        job.stats = stats
         self.save(state)
         return previous
 
@@ -322,7 +326,7 @@ class JsonCatalog:
     ) -> None:
         state = self.read()
         job = state.jobs.get(job_id)
-        if job is None or job.status == "cancelled":
+        if job is None or job.status not in ACTIVE_JOB_STATUSES:
             return
         job.status = job.stage = status
         job.finished_at = finished_at

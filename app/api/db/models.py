@@ -155,6 +155,8 @@ class IndexingJobModel(Base):
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     error_details_json: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
+    requested_mode: Mapped[str] = mapped_column(String(16), nullable=False, server_default="incremental")
+    stats_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
     started_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)

@@ -1,10 +1,11 @@
-# CodebaseBrain v1.0.1
+# CodebaseBrain v1.1.0
 
 CodebaseBrain helps developers understand an unfamiliar Python repository. It indexes definitions, imports, and statically resolved calls so you can ask how a feature works, inspect its dependencies, and check an answer against cited source lines. The bundled Flask index works immediately from the CLI.
 
 ## Features
 
 - Register local Python directories or ingest public GitHub repositories. Track, cancel, and retry indexing jobs.
+- Update indexes incrementally and inspect file changes, reused documents and embeddings, and elapsed time.
 - Ask questions with source citations, search symbols, and inspect call and import relationships.
 - View query history and save answers with their citations.
 - Use optional account registration and repository ownership. Run the API with local deterministic answers or enable local MiniLM retrieval in the CLI.
@@ -71,6 +72,12 @@ python -m app.main --lexical --index-dir data/indexes-flask-rebuilt --query "How
 
 The first command requires the Flask source checkout at the example path. Indexing parses Python without importing or executing the target modules. It discovers definitions, records package and import bindings, resolves supported inheritance and call relationships, and extracts source documents. It publishes the JSON artifacts together in a new directory. Choose a fresh output path for each rebuild.
 
+After editing the checkout, pass the previous index to reuse its cache. Use `--full` to rebuild from the same source without reuse. Add `--embeddings` to both builds to generate and reuse MiniLM vectors with an already cached local model and `requirements-semantic.txt` installed.
+
+```sh
+python -m app.index_repository data/repositories/flask/src/flask data/indexes-flask-updated --previous-index data/indexes-flask-rebuilt
+```
+
 ## Architecture and storage
 
 ```mermaid
@@ -90,7 +97,7 @@ flowchart LR
 1. New indexes write schema-version 2 graphs with module nodes and file-and-line symbol IDs. The documents retain their numeric IDs and short names and include module-qualified names such as `flask.app.Flask.dispatch_request`. Graph edges reference symbol or module IDs. The bundled legacy index remains readable. The legacy `resolved_calls.json` export includes calls whose short names identify both ends uniquely. Use `code_graph.json` for the full module-aware graph.
 2. The retriever ranks candidates with BM25 and, in hybrid mode, MiniLM. It expands from those candidates through the graph and fuses the ranks with identifier and name scores.
 3. The context builder joins results to their indexed documents, follows graph relationships, and parses source snippets into structured control flow. The CLI formats that evidence locally or passes it to the selected provider.
-4. Semantic embeddings use a per-index NumPy cache keyed to the document snapshot and pinned model revision. A changed or reordered document set triggers a rebuild. The tracked legacy `semantic_embeddings.npy` is kept with the original index artifacts. Current code writes and reads `code_documents.embeddings.npz`.
+4. Incremental indexing hashes all files in the source snapshot. It reuses documents for unchanged paths and rebuilds graph edges within import components touched by a change. This includes dependents of newly resolved imports and bases whose descendants changed. An index with a compatible manifest provides the cache. Optional MiniLM indexing reuses vectors by exact model input, even when document IDs shift. The tracked legacy `semantic_embeddings.npy` remains with the original artifacts. Current indexes store vectors in `code_documents.embeddings.npz`.
 
 The Python CLI and local FastAPI service share this engine. Flask is a sample corpus. The API stores application metadata in a JSON catalog by default or in MySQL when configured. Retrieval indexes remain file-based with either backend. The CLI retains its optional local MiniLM integration. The API uses BM25, the graph, and the deterministic answer generator by default.
 
@@ -164,8 +171,8 @@ For GitHub ingestion, use `source = @{ kind = 'github'; url = 'https://github.co
 | `POST /repositories` | Register a source and return `201` |
 | `GET /repositories`, `GET /repositories/{id}` | List or inspect registrations |
 | `DELETE /repositories/{id}` | Remove API-managed metadata and index, returning `204` |
-| `POST /repositories/{id}/jobs` | Start indexing and return `202` with a job location |
-| `GET /repositories/{id}/jobs`, `GET /jobs/{id}` | List jobs or inspect progress, status, and failure details |
+| `POST /repositories/{id}/jobs` | Start indexing and return `202` with a job location. Optional body `{"mode":"full"}` forces a rebuild. An omitted body or `{"mode":"incremental"}` uses a compatible baseline when available. |
+| `GET /repositories/{id}/jobs`, `GET /jobs/{id}` | List jobs or inspect progress, status, failure details, and successful job statistics |
 | `POST /jobs/{id}/cancel` | Request cancellation and return `202` |
 | `POST /repositories/{id}/query` | Get a deterministic answer, source citations, and ranked retrieval evidence (records query history) |
 | `GET /repositories/{id}/queries`, `GET /queries/{query_id}`, `DELETE /queries/{query_id}` | List, inspect, or delete persisted query history |
@@ -176,6 +183,8 @@ For GitHub ingestion, use `source = @{ kind = 'github'; url = 'https://github.co
 | `GET /repositories/{id}/graph?symbol_id=...` | Inspect graph edges and their endpoint nodes |
 
 List and graph routes accept `offset` and `limit`. Requests that fail return an `error` object containing `code`, `message`, and validation `details`. Failed indexing jobs keep their error details in the job record. Progress reports completed stages. A failed or cancelled rebuild leaves the last published index queryable. The source route accepts the query response's `index_job_id` to detect stale citations after a rebuild. The `primary_citation_document_id` identifies the cited control-flow source when the answer generator selects one. The remaining citations are retrieved evidence.
+
+Use **Update index** on an indexed repository and **Full rebuild** in its **Jobs** tab. GitHub jobs record the cloned commit and consult Git rename detection for added/deleted paths when the previous commit is available. Local directories use exact content matches for unambiguous renames. A rename with edited content may appear as an addition and deletion when Git cannot identify it. Both paths produce the same active index. The standard deployment uses lexical retrieval. For optional offline embedding generation on a host-run API, install the semantic requirements, cache the pinned MiniLM model, and set `CODEBASEBRAIN_INDEX_EMBEDDINGS=true`. Allow more indexing time with `CODEBASEBRAIN_JOB_TIMEOUT` for large local models or sources.
 
 ### API configuration
 
@@ -260,7 +269,7 @@ For host development, use Python 3.12 and Node.js 22. Run `python3.12 -m venv .v
 
 ## Verification
 
-The v1.0.1 local verification passed 36 backend tests, including six live MySQL tests, the frontend production build, and four Playwright tests. The deployed browser checks below exercised the production Docker images. See [the development log](DEVELOPMENT_LOG.md) for the verification scope.
+The v1.1.0 local verification passed 46 backend tests, including six live MySQL tests, the frontend production build, and four Playwright tests against Docker Compose. See [the development log](DEVELOPMENT_LOG.md) and [hosted CI](https://github.com/Saranyanalluri/codebasebrain/actions) for verification.
 
 | Benchmark | Legacy or bundled | Module-aware rebuild |
 | --- | ---: | ---: |
@@ -305,6 +314,28 @@ npm run test:e2e
 The browser suite starts an isolated authenticated API and Vite by default. Use `CODEBASEBRAIN_E2E_PYTHON` for a virtual environment interpreter or `CODEBASEBRAIN_E2E_BROWSER` for a local Chromium-compatible executable. To test a running deployment, set `CODEBASEBRAIN_E2E_URL` to its UI URL, enable authentication, and copy `tests/fixtures/browser` to `browser-fixture` under the deployment's local source root. The GitHub Actions frontend job runs the suite against an authenticated MySQL, FastAPI, and Nginx Compose deployment.
 
 The offline regression suite runs in GitHub Actions. The hybrid evaluation requires the semantic dependencies and uses the same five Flask questions for either index. The lexical benchmark compares legacy and module-aware indexes built from local Flask, Click, and Jinja source. Click and Jinja can come from installed distributions or source directories passed with `--click` and `--jinja2`. The benchmark checks the answer's expected symbol, source file citation, and two source-derived facts for each case. The existing demos under the repository root can still be run directly.
+
+### Incremental indexing benchmark
+
+The benchmark stages source copies of Flask `d318b683` and GNM `90ba15b`. It adds, modifies, deletes, and renames one Python file each, including a new call across modules. Both update paths use the identical edited snapshot. Each worker is a fresh process. Wall time includes process startup and index writing. Peak RSS is the worker's peak resident memory. Git downloads and initial source staging are outside these measurements.
+
+```sh
+python -m tests.benchmark_incremental --flask data/repositories/flask/src/flask --gnm .local/phase7-gnm
+python -m tests.benchmark_incremental --flask data/repositories/flask/src/flask --gnm .local/phase7-gnm --embeddings
+```
+
+The second command requires the cached MiniLM model. The benchmark checks byte-for-byte parity of the five JSON index artifacts, compares lexical top-five rankings against four expected symbols for each repository, and checks semantic vector parity when enabled.
+
+| Repository and mode | Clean full wall time | Incremental wall time | Peak RSS, full → incremental | Documents reused | Embeddings reused |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Flask, lexical | 2.11 s | 2.05 s | 41.3 → 41.8 MiB | 382 / 407 | Disabled |
+| GNM, lexical | 20.15 s | 28.13 s | 220.7 → 227.0 MiB | 4,253 / 4,261 | Disabled |
+| Flask, MiniLM | 109.59 s | 43.35 s | 711.6 → 516.2 MiB | 382 / 407 | 404 / 407 (99.26%) |
+| GNM, MiniLM | 2,291.50 s (interrupted host) | 41.37 s | 931.7 → 737.3 MiB | 4,253 / 4,261 | 4,258 / 4,261 (99.93%) |
+
+Flask's MiniLM update reduced wall time by **60.44%** in this run. GNM's lexical update took **39.60% longer** than the clean rebuild. The edited files reached every Flask module and most GNM modules through their import connections. The GNM clean MiniLM rebuild completed across a tool-host interruption, so its elapsed time is unsuitable for a speedup estimate. The initial GNM MiniLM build, before the controlled edits, took 602.97 s.
+
+Incremental and clean builds matched byte-for-byte across all five JSON index artifacts, with identical top-five lexical rankings and Recall@5 of 4/4 per repository. Maximum absolute differences between the incremental and clean MiniLM vectors were `5.96e-8` for Flask and `7.45e-8` for GNM.
 
 ## Current limits
 

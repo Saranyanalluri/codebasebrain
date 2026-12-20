@@ -41,6 +41,17 @@ test("authenticated repository indexing, cited answer, graph, and saved history"
   await page.getByRole("button", { name: /History & Saved/ }).click();
   await expect(page.getByText("Process notes", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Query History (1)" })).toBeVisible();
+  await page.getByRole("button", { name: "Update index" }).click();
+  await expect(page.getByText(/^Incremental update in /)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/2 documents reused/)).toBeVisible();
+  await expect(page.getByText(/0 added.*0 modified.*0 deleted.*0 renamed/)).toBeVisible();
+  await page.getByRole("button", { name: "Ask & Citations" }).click();
+  await expect(page.getByRole("heading", { name: "Grounded Answer" })).toHaveCount(0);
+  await page.getByRole("button", { name: /History & Saved/ }).click();
+  await expect(page.getByText("Process notes", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /Jobs \(/ }).click();
+  await page.getByRole("button", { name: "Full rebuild", exact: true }).click();
+  await expect(page.getByText(/^Full rebuild in /)).toHaveCount(2, { timeout: 15_000 });
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByText("Browser fixture", { exact: true })).toHaveCount(0);
   await page.getByLabel("Username").fill(username);

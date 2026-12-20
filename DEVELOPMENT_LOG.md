@@ -1,5 +1,19 @@
 # Development log
 
+## 2026-12-21 — v1.1.0 release preparation
+
+- Scoped the performance results to the measured runs. With MiniLM, Flask went from 109.59 s to 43.35 s (60.44% less wall time) and reused 404 of 407 embeddings (99.26%). GNM reused 4,258 of 4,261 embeddings (99.93%). GNM lexical indexing went from 20.15 s to 28.13 s (39.60% longer). The interrupted GNM MiniLM rebuild provides equivalence evidence, with its wall time excluded from speedup estimates.
+- Both repositories produced byte-for-byte identical JSON index artifacts and identical lexical rankings against the clean rebuilds. Reused the 46 backend, four browser, production build, and Compose verification results below. The tagged build is checked by [GitHub Actions](https://github.com/Saranyanalluri/codebasebrain/actions).
+- The release secret scan found no matches in changed files. The npm lockfile audit and PyPI advisory check for all 28 packages in the deployed API reported zero findings.
+
+## 2026-12-20 — Phase 7 incremental indexing
+
+- Added a versioned SHA-256 source manifest and public GitHub commit/rename metadata. Change detection drives document reuse and conservative invalidation of affected import components, including new imports, re-exports, duplicated module names, and descendant overrides. Exact reordered MiniLM inputs reuse cached vectors. Files and symbols removed from the snapshot disappear from the active index; saved answers preserve historical evidence.
+- Kept the staging directory and atomic catalog switch. Tests exercise concurrent starts, cancellation after staging, catalog failure after moving a candidate, old citation rejection, last-file deletion, Git rename detection, and equivalence to clean rebuilds. Successful job statistics are persisted by both catalogs. Alembic revision `0003_indexing_job_stats` upgrades the existing MySQL schema. Legacy indexes bootstrap through a full build.
+- The authenticated Compose browser workflow exercises update statistics, full rebuild, and clearing a prior query while retaining its saved answer. The isolated Compose API indexed public GNM at `90ba15b`, then checked a new snapshot of the same commit. The first job took 42.10 s. The update took 20.13 s, reused all 4,258 documents and all graph files, and returned current citations and the same 11,765 edges. These live durations include fetching and snapshotting.
+- The existing Flask, Click, and Jinja lexical benchmark stayed at Recall@5 9/9, answer checks 8/9, and module-aware MRR@5 0.833. The existing ranking and Jinja limitations remain open.
+- The final backend suite passed all 46 tests with live MySQL. The production frontend build and all four Compose browser checks passed. Python compilation and `git diff --check` passed. The controlled Flask and GNM benchmarks matched the five index artifacts byte-for-byte and all four lexical top-five rankings per repository. Flask MiniLM reused 404 of 407 vectors and matched the clean rebuild within `5.96e-8`. Full-root GNM MiniLM reused 4,258 of 4,261 vectors in 41.37 s at 737.3 MiB peak RSS and matched the clean rebuild within `7.45e-8`. The GNM clean MiniLM rebuild took 2,291.50 s elapsed across a tool-host interruption. That time is recorded without using it to estimate speedup. The uninterrupted initial build took 602.97 s.
+
 ## 2026-12-20 — Public ingestion release checks
 
 - Extended the GitHub form regression to change the repository URL while a previous subdirectory is still filled. The deployed browser cleared the value and indexed GNM from its root, verified its citation and call graph, and captured the new README screenshot. Requests also indexed from its root through the browser.

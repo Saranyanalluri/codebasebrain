@@ -24,6 +24,7 @@ from app.api.schemas import (
     Citation,
     ErrorDetail,
     GitHubSource,
+    IndexStats,
     JobRecord,
     LocalSource,
     Page,
@@ -113,6 +114,8 @@ def _job_from_row(row: IndexingJobModel) -> JobRecord:
         started_at=_from_db_dt(row.started_at),
         finished_at=_from_db_dt(row.finished_at),
         error=error,
+        requested_mode=row.requested_mode,
+        stats=row.stats_json,
     )
 
 
@@ -392,6 +395,7 @@ class MySqlCatalog:
                 created_at=_to_db_dt(job.created_at),
                 started_at=_to_db_dt(job.started_at),
                 finished_at=_to_db_dt(job.finished_at),
+                requested_mode=job.requested_mode,
             )
             session.add(job_row)
             session.flush()
@@ -491,6 +495,7 @@ class MySqlCatalog:
         finished_at: datetime,
         document_count: int,
         edge_count: int,
+        stats: IndexStats | None = None,
     ) -> UUID | None:
         with self._tx() as session:
             row = session.scalar(
@@ -517,6 +522,7 @@ class MySqlCatalog:
             row.stage = "succeeded"
             row.progress = 100
             row.finished_at = ts
+            row.stats_json = stats.model_dump() if stats else None
             return previous
 
     def fail_job(
@@ -532,7 +538,7 @@ class MySqlCatalog:
                 .where(IndexingJobModel.id == str(job_id))
                 .with_for_update()
             )
-            if row is None or row.status == "cancelled":
+            if row is None or row.status not in ACTIVE_JOB_STATUSES:
                 return
             row.status = status
             row.stage = status

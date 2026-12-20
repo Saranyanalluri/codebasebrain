@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import {
   Bookmark,
   BookOpen,
@@ -21,6 +21,7 @@ import { AuthGate } from "./AuthGate";
 import type {
   Citation,
   GraphResponse,
+  IndexMode,
   JobRecord,
   QueryHistoryRecord,
   QueryResponse,
@@ -77,6 +78,8 @@ function Dashboard({ user, signOut }: { user: SignedInUser | null; signOut: () =
   const [savedAnswers, setSavedAnswers] = useState<SavedAnswerRecord[]>([]);
 
   const selectedRepo = repos.find((r) => r.id === selectedId) ?? null;
+  const activeIndexId = selectedRepo?.active_index_job_id ?? null;
+  const indexView = useRef({ repository: selectedId, index: activeIndexId });
 
   const handleError = (err: unknown) => {
     if (err instanceof ApiError) {
@@ -125,19 +128,22 @@ function Dashboard({ user, signOut }: { user: SignedInUser | null; signOut: () =
   }, [loadRepositories]);
 
   useEffect(() => {
-    if (!selectedId) {
-      setJobs([]);
-      setHistory([]);
-      setSavedAnswers([]);
-      setSymbols([]);
-      setGraph(null);
-      setSelectedCitation(null);
-      return;
-    }
+    indexView.current = { repository: selectedId, index: activeIndexId };
     setQueryResult(null);
     setSelectedCitation(null);
     setGraph(null);
     setGraphSymbolId(null);
+    setSymbols([]);
+    setSavedNotice(null);
+  }, [selectedId, activeIndexId]);
+
+  useEffect(() => {
+    if (!selectedId) {
+      setJobs([]);
+      setHistory([]);
+      setSavedAnswers([]);
+      return;
+    }
     void loadRepoDetails(selectedId);
   }, [selectedId, loadRepoDetails]);
 
@@ -187,11 +193,16 @@ function Dashboard({ user, signOut }: { user: SignedInUser | null; signOut: () =
     }
   };
 
-  const handleStartJob = async (repoId: string) => {
+  const handleStartJob = async (repoId: string, mode: IndexMode = "incremental") => {
     setError(null);
     try {
-      const job = await api.startJob(repoId);
-      setJobs((prev) => [job, ...prev]);
+      const job = await api.startJob(repoId, mode);
+      if (repoId === selectedId) {
+        setJobs((prev) => [job, ...prev]);
+      } else {
+        setJobs([job]);
+        setSelectedId(repoId);
+      }
       setTab("jobs");
     } catch (err) {
       handleError(err);
@@ -226,6 +237,7 @@ function Dashboard({ user, signOut }: { user: SignedInUser | null; signOut: () =
     setQuerying(true);
     try {
       const result = await api.query(selectedId, question.trim(), topK);
+      if (result.repository_id !== indexView.current.repository || result.index_job_id !== indexView.current.index) return;
       setQueryResult(result);
       await loadRepoDetails(selectedId);
     } catch (err) {
@@ -264,9 +276,10 @@ function Dashboard({ user, signOut }: { user: SignedInUser | null; signOut: () =
     e?.preventDefault();
     if (!selectedId) return;
     setError(null);
+    const view = indexView.current;
     try {
       const page = await api.searchSymbols(selectedId, symbolQuery, 0, 30);
-      setSymbols(page.items);
+      if (view === indexView.current) setSymbols(page.items);
     } catch (err) {
       handleError(err);
     }
@@ -278,11 +291,13 @@ function Dashboard({ user, signOut }: { user: SignedInUser | null; signOut: () =
     if (!selectedId) return;
     setError(null);
     setTab("explore");
+    const view = indexView.current;
     try {
       const [cit, graphRes] = await Promise.all([
         api.getSymbolSource(selectedId, docId, indexJobId ?? undefined),
         api.getGraph(selectedId, symbolId ?? undefined, 0, 40),
       ]);
+      if (view !== indexView.current) return;
       if (indexJobId && graphRes.index_job_id !== indexJobId) {
         throw new Error("The index changed. Run the query or symbol search again.");
       }
@@ -478,7 +493,7 @@ function Dashboard({ user, signOut }: { user: SignedInUser | null; signOut: () =
                         }}
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
                       >
-                        <Play className="h-3 w-3" /> Index
+                        <Play className="h-3 w-3" /> {repo.active_index_job_id ? "Update index" : "Index"}
                       </button>
                     </div>
                   </div>
@@ -755,6 +770,15 @@ function Dashboard({ user, signOut }: { user: SignedInUser | null; signOut: () =
                 {/* Tab 3: Jobs */}
                 {tab === "jobs" && (
                   <div className="max-w-4xl space-y-3">
+                    {selectedRepo.active_index_job_id && (
+                      <button
+                        onClick={() => void handleStartJob(selectedRepo.id, "full")}
+                        disabled={jobs.some((job) => ACTIVE_STATUSES.has(job.status))}
+                        className="rounded bg-slate-800 px-3 py-1.5 text-xs hover:bg-slate-700 disabled:opacity-50"
+                      >
+                        Full rebuild
+                      </button>
+                    )}
                     {jobs.length === 0 ? (
                       <p className="text-sm text-slate-500">No indexing jobs yet.</p>
                     ) : (
@@ -795,6 +819,18 @@ function Dashboard({ user, signOut }: { user: SignedInUser | null; signOut: () =
                               style={{ width: `${job.progress}%` }}
                             />
                           </div>
+                          {job.stats && (
+                            <div className="space-y-1 text-xs text-slate-400">
+                              <p>{job.stats.mode === "full" ? "Full rebuild" : "Incremental update"} in {job.stats.duration_seconds.toFixed(2)} s
+                                {job.stats.fallback_reason && " (no compatible baseline)"}
+                              </p>
+                              <p>{job.stats.added_files} added · {job.stats.modified_files} modified · {job.stats.deleted_files} deleted · {job.stats.renamed_files} renamed</p>
+                              <p>{job.stats.reused_documents} documents reused · {job.stats.graph_files_rebuilt} graph files rebuilt</p>
+                              <p>{job.stats.embeddings_enabled
+                                ? `${job.stats.embedding_hits} embedding cache hits · ${job.stats.embedding_misses} generated`
+                                : "Embedding cache disabled"}</p>
+                            </div>
+                          )}
                           {job.error && (
                             <div className="space-y-1 text-xs text-rose-300">
                               <p>{job.error.code}: {job.error.message}</p>

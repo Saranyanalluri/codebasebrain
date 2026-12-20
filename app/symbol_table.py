@@ -28,76 +28,79 @@ def discover_symbols(repository_path=REPOSITORY_PATH):
 
         tree = ast.parse(source_code, filename=str(file_path))
 
-        relative_path = file_path.relative_to(
-            repository_path
-        )
+        symbols.extend(symbols_in_tree(tree, str(file_path.relative_to(repository_path))))
 
-        for node in tree.body:
+    return symbols
 
-            # -------------------------
-            # CLASS
-            # -------------------------
 
-            if isinstance(node, ast.ClassDef):
+def symbols_in_tree(tree, relative_path):
+    symbols = []
+    for node in tree.body:
 
-                class_record = {
-                    "name": node.name,
-                    "qualified_name": node.name,
-                    "type": "class",
-                    "file": str(relative_path),
-                    "line": node.lineno,
-                }
+        # -------------------------
+        # CLASS
+        # -------------------------
 
-                symbols.append(class_record)
+        if isinstance(node, ast.ClassDef):
 
-                # Methods
-                for child in node.body:
+            class_record = {
+                "name": node.name,
+                "qualified_name": node.name,
+                "type": "class",
+                "file": str(relative_path),
+                "line": node.lineno,
+            }
 
-                    if isinstance(
-                        child,
-                        (
-                            ast.FunctionDef,
-                            ast.AsyncFunctionDef,
+            symbols.append(class_record)
+
+            # Methods
+            for child in node.body:
+
+                if isinstance(
+                    child,
+                    (
+                        ast.FunctionDef,
+                        ast.AsyncFunctionDef,
+                    ),
+                ):
+
+                    method_record = {
+                        "name": child.name,
+                        "qualified_name": (
+                            f"{node.name}.{child.name}"
                         ),
-                    ):
+                        "type": "method",
+                        "file": str(relative_path),
+                        "line": child.lineno,
+                    }
 
-                        method_record = {
-                            "name": child.name,
-                            "qualified_name": (
-                                f"{node.name}.{child.name}"
-                            ),
-                            "type": "method",
-                            "file": str(relative_path),
-                            "line": child.lineno,
-                        }
+                    symbols.append(
+                        method_record
+                    )
 
-                        symbols.append(
-                            method_record
-                        )
+        # -------------------------
+        # TOP-LEVEL FUNCTION
+        # -------------------------
 
-            # -------------------------
-            # TOP-LEVEL FUNCTION
-            # -------------------------
+        elif isinstance(
+            node,
+            (
+                ast.FunctionDef,
+                ast.AsyncFunctionDef,
+            ),
+        ):
 
-            elif isinstance(
-                node,
-                (
-                    ast.FunctionDef,
-                    ast.AsyncFunctionDef,
-                ),
-            ):
+            function_record = {
+                "name": node.name,
+                "qualified_name": node.name,
+                "type": "function",
+                "file": str(relative_path),
+                "line": node.lineno,
+            }
 
-                function_record = {
-                    "name": node.name,
-                    "qualified_name": node.name,
-                    "type": "function",
-                    "file": str(relative_path),
-                    "line": node.lineno,
-                }
-
-                symbols.append(
-                    function_record
-                )
+            symbols.append(
+                function_record
+            )
 
     return symbols
 

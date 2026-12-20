@@ -1,7 +1,11 @@
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
+import json
+import os
 from pathlib import Path
+import shutil
 import stat
+import subprocess
 import sys
 import tarfile
 from tempfile import TemporaryDirectory
@@ -19,6 +23,7 @@ from app.api.ingestion import Ingestion, JobBudget, Snapshot
 from app.api.main import create_app
 from app.api.settings import Settings
 from app.api.storage import IndexFiles, JsonCatalog
+from app.index_repository import update_index
 
 
 SOURCE = """def calculate(value):
@@ -61,8 +66,9 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()["id"]
 
-    def start(self, client, repo):
-        response = client.post(f"{API}/repositories/{repo}/jobs")
+    def start(self, client, repo, mode=None):
+        options = {"json": {"mode": mode}} if mode else {}
+        response = client.post(f"{API}/repositories/{repo}/jobs", **options)
         self.assertEqual(response.status_code, 202, response.text)
         self.assertEqual(response.headers["location"], f"{API}/jobs/{response.json()['id']}")
         return response.json()["id"]
@@ -196,6 +202,79 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(client.post(f"{repo_url}/query", json={"question": "process"}).status_code, 200)
             self.assertEqual(client.post(f"{API}/jobs/{failed}/cancel").status_code, 409)
 
+    def test_incremental_job_stats_and_stale_citations(self):
+        with self.client() as client:
+            repo = self.register(client)
+            url = f"{API}/repositories/{repo}"
+            self.assertEqual(client.post(f"{url}/jobs", json={"mode": "other"}).status_code, 422)
+            first = self.start(client, repo)
+            self.assertEqual(self.wait_for_job(client, first)["stats"]["mode"], "full")
+            prior = client.post(f"{url}/query", json={"question": "Explain calculations.process"}).json()
+            document = prior["citations"][0]["document_id"]
+            self.write_source("example").unlink()
+            update = self.start(client, repo, "incremental")
+            job = self.wait_for_job(client, update)
+            self.assertEqual(job["stats"]["deleted_files"], 1)
+            self.assertEqual(job["stats"]["mode"], "incremental")
+            self.assertEqual(client.get(f"{url}/symbols").json()["total"], 0)
+            self.assertEqual(client.get(f"{url}/graph").json()["total_edges"], 0)
+            self.assertEqual(client.post(f"{url}/query", json={"question": "process"}).json()["citations"], [])
+            stale = client.get(f"{url}/symbols/{document}/source", params={"index_job_id": first})
+            self.assertEqual(stale.json()["error"]["code"], "index_changed")
+            self.write_source("example")
+            full = self.wait_for_job(client, self.start(client, repo, "full"))
+            self.assertEqual((full["requested_mode"], full["stats"]["mode"]), ("full", "full"))
+        with self.client() as client:
+            self.assertEqual(client.get(f"{API}/jobs/{update}").json()["stats"], job["stats"])
+
+    def test_cancel_after_staging_preserves_active_index(self):
+        staged = Event()
+        resume = Event()
+
+        def pause_after_staging(source, budget):
+            result = index_snapshot(source, budget)
+            staged.set()
+            if not resume.wait(8):
+                raise RuntimeError("The staged update was not released")
+            return result
+
+        with self.client() as client:
+            repo = self.register(client)
+            url = f"{API}/repositories/{repo}"
+            first = self.start(client, repo)
+            self.wait_for_job(client, first)
+            self.write_source("example", "def replacement():\n    return 10\n")
+            with patch("app.api.service.index_snapshot", side_effect=pause_after_staging):
+                update = self.start(client, repo)
+                try:
+                    self.assertTrue(staged.wait(8))
+                    self.assertEqual(client.get(url).json()["active_index_job_id"], first)
+                    self.assertEqual(client.post(f"{url}/jobs", json={"mode": "full"}).status_code, 409)
+                    self.assertEqual(client.post(f"{API}/jobs/{update}/cancel").status_code, 202)
+                finally:
+                    resume.set()
+                self.wait_for_job(client, update, "cancelled")
+            self.assertEqual(client.get(url).json()["active_index_job_id"], first)
+            self.assertEqual(client.get(f"{url}/symbols", params={"q": "replacement"}).json()["total"], 0)
+        with self.client() as client:
+            self.assertEqual(client.get(url).json()["active_index_job_id"], first)
+
+    def test_failed_catalog_publish_does_not_replace_active_files(self):
+        with self.client() as client:
+            repo = self.register(client)
+            url = f"{API}/repositories/{repo}"
+            first = self.start(client, repo)
+            self.wait_for_job(client, first)
+            self.write_source("example", "def replacement():\n    return 10\n")
+            with patch.object(JsonCatalog, "complete_job", side_effect=ApiProblem(503, "catalog_write_failed", "Write failed.")):
+                update = self.start(client, repo)
+                failed = self.wait_for_job(client, update, "failed")
+                self.assertEqual(failed["error"]["code"], "catalog_write_failed")
+            self.assertEqual(client.get(url).json()["active_index_job_id"], first)
+        indexes = self.settings().data_dir / "indexes"
+        self.assertTrue((indexes / first / "code_documents.json").exists())
+        self.assertFalse((indexes / update).exists())
+
     def test_concurrent_start_and_parallel_queries(self):
         started = Event()
         release = Event()
@@ -262,6 +341,42 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(client.post(f"{API}/jobs/{running}/cancel").status_code, 202)
             self.wait_for_job(client, running, "cancelled")
             self.assertIsNone(client.get(f"{API}/repositories/{first}").json()["active_index_job_id"])
+
+    @unittest.skipUnless(shutil.which("git"), "Git is required for archive metadata")
+    def test_git_archive_metadata_reports_rename_with_edits(self):
+        workspace = self.root / "work"
+        checkout = workspace / "remote"
+        checkout.mkdir(parents=True)
+        env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
+        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+
+        def git(*args):
+            return subprocess.check_output(
+                ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                 "-c", "core.autocrlf=false", "-C", str(checkout), *args], env=env, text=True,
+            ).strip()
+
+        git("init", "--initial-branch=main", "--template=")
+        original = checkout / "original.py"
+        original.write_text("def calculate():\n    return (\n" + "        100 +\n" * 30 + "        1\n    )\n", encoding="utf-8")
+        git("add", "original.py")
+        git("commit", "-m", "Initial file")
+        before = git("rev-parse", "HEAD")
+        previous = self.root / "previous"
+        update_index(checkout, previous, revision=before)
+        renamed = checkout / "renamed.py"
+        git("mv", original.name, renamed.name)
+        renamed.write_text(renamed.read_text(encoding="utf-8").replace("        1\n", "        2\n"), encoding="utf-8")
+        git("add", "renamed.py")
+        git("commit", "-m", "Rename and edit")
+        archive = workspace / "source.tar"
+        git("archive", "--format=tar", f"--output={archive}", "HEAD")
+        budget = JobBudget(self.settings(), workspace, Event(), time.monotonic() + 20, previous_index=previous)
+        snapshot = Snapshot(workspace / "source" / "remote", budget)
+        Ingestion.copy_archive(archive, (), snapshot)
+        Ingestion.git_metadata(archive, (), snapshot)
+        metadata = json.loads((workspace / "git-metadata.json").read_text(encoding="utf-8"))
+        self.assertEqual(metadata, {"revision": git("rev-parse", "HEAD"), "renames": [["original.py", "renamed.py"]]})
 
     def test_public_github_adapter_and_selected_package(self):
         commands = []

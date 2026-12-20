@@ -1,6 +1,7 @@
 import type {
   Citation,
   GraphResponse,
+  IndexMode,
   JobRecord,
   Page,
   ProblemDetail,
@@ -99,8 +100,10 @@ export const api = {
     }),
   deleteRepository: (repoId: string) =>
     request<void>(`${API_BASE}/repositories/${repoId}`, { method: "DELETE" }),
-  startJob: (repoId: string) =>
-    request<JobRecord>(`${API_BASE}/repositories/${repoId}/jobs`, { method: "POST" }),
+  startJob: (repoId: string, mode: IndexMode = "incremental") =>
+    request<JobRecord>(`${API_BASE}/repositories/${repoId}/jobs`, {
+      method: "POST", body: JSON.stringify({ mode }),
+    }),
   listJobs: (repoId: string, offset = 0, limit = 20) =>
     request<Page<JobRecord>>(`${API_BASE}/repositories/${repoId}/jobs?offset=${offset}&limit=${limit}`),
   getJob: (jobId: string) => request<JobRecord>(`${API_BASE}/jobs/${jobId}`),
