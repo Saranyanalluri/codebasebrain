@@ -181,6 +181,7 @@ class ModuleGraph:
         self.bases = {}
         self.children = defaultdict(set)
         self.edges = []
+        self.method_syntax = {}
         self.unresolved = defaultdict(lambda: {"sites": [], "count": 0})
 
         for module in modules:
@@ -328,6 +329,7 @@ class ModuleGraph:
                 positional = child.args.posonlyargs + child.args.args
                 if positional:
                     syntax = self.function_syntax(child)
+                    self.method_syntax[method_id] = syntax
                     self.instance_writes[class_id].update(
                         parts[1] for parts in syntax.attributes
                         if len(parts) == 2 and parts[0] == positional[0].arg
@@ -383,6 +385,8 @@ class ModuleGraph:
 
     def collect_imports(self, module):
         for node in ast.walk(module.tree):
+            if not isinstance(node, (ast.Import, ast.ImportFrom)):
+                continue
             for _, binding in import_bindings(node, module.package):
                 imported = self.unique_module(binding.module)
                 if binding.member:
@@ -397,7 +401,7 @@ class ModuleGraph:
         if scope is None:
             return
         source = self.locations[(module.file, node.lineno)]
-        syntax = self.function_syntax(node)
+        syntax = self.method_syntax.pop(source, None) or self.function_syntax(node)
 
         positional = node.args.posonlyargs + node.args.args
         decorators = {expression_parts(decorator) for decorator in node.decorator_list}

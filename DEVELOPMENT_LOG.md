@@ -1,5 +1,20 @@
 # Development log
 
+## 2026-12-21 — v1.4.0 release preparation
+
+- Confirmed v1.3.0 was published and its hosted tag check passed at `ef3e2a1`. Rebuilt the pinned Flask source locally and replayed the five-query hybrid comparison. Both formats reached 5/5 Recall@5. URL registration was fourth in the rebuild and third in the bundle, leaving MRR at 0.6500 versus 0.6667.
+- Traced the missed Requests caller to `Session.__enter__`, which returns `self` in the reviewed snapshot. A safe generalization requires tracking context-manager return values and scoped bindings, so the relationship remains unresolved. The README records the missing independent reviewer sign-off, held-out tie, and slower GNM full-build sample.
+- The release scan found no matches for the checked secret signatures or local credential values across 132 tracked and unignored paths, the staged diff, and 270 reachable history blobs. npm found zero advisories, and PyPI reported zero active advisories across 58 installed backend and optional model package versions. Local credentials, environments, caches, and generated builds remain ignored.
+- Bumped the frontend and OpenAPI versions to 1.4.0. Release results are recorded in [GitHub releases](https://github.com/Saranyanalluri/codebasebrain/releases/tag/v1.4.0) and [hosted CI](https://github.com/Saranyanalluri/codebasebrain/actions/workflows/tests.yml?query=branch%3Av1.4.0).
+
+## 2026-12-21 — Phase 10 benchmarking and performance optimization
+
+- Traced Flask request dispatch losing first place to a second BM25 rank bonus in the module-aware lexical path. Added a constrained first-page reranker for explicit graph subjects and competing methods of the same owner. An earlier broader change hurt development Jinja ranking and was dropped. Original Flask/Click/Jinja benchmark results are now 0.889 MRR@5, 9/9 Recall@5, and 9/9 answer checks in both index formats. Semantic-enabled product ranking was preserved.
+- Froze 40 development and 60 held-out source-reviewed questions covering Flask, Requests, Jinja, FastAPI, and GNM. The lexical reranker raised development MRR@5 from 0.9250 to 0.9500. Held-out symbol-aware and reranked results tied at 1.0000 MRR@5 and 30/30 Recall@5. Each mode had 39/39 supported claims, 68/68 valid citations, 0/30 false acceptances, and 29/30 answer coverage on held-out. MiniLM and reciprocal rank fusion were weaker at 0.5611 and 0.7928 MRR@5. Repeated warm timings and both cached and uncached startup are recorded in `docs/benchmarks/`.
+- Reduced graph partitioning and repeated AST and serialization work. Across three fresh-worker runs per path, GNM incremental RSS fell from 252.57 to 243.92 MiB at similar wall times. The historical slower-than-full incremental result did not recur on this host. Full GNM median increased from 9.9809 to 15.0034 s amid substantial sample and I/O variation. This provides no basis for an automatic full-rebuild policy. Seven JSON artifacts were byte-identical. A separate scoped Flask MiniLM run reused 22/25 vectors with maximum absolute difference `1.04e-7` versus a clean rebuild.
+- Expanded impact checks from 13 expected caller relationships to 33 across ten cases. Verified 32 expected paths and zero extras. `requests.api.request` calling `Session.request` through a context manager remains conservatively unresolved.
+- Verified 59 backend tests including live MySQL, the original lexical ranking benchmark, the production frontend build, Compose readiness, and four browser checks against the isolated authenticated Compose stack. Stopped the test stack and retained its data volumes. Benchmarks analyzed source only. No code was pushed.
+
 ## 2026-12-21 — v1.3.0 release preparation
 
 - Confirmed that the default branch includes v1.2.0 and reviewed the Phase 9 diff and verification results. Captured the Jinja 3.1.6 named-template answer and an unsupported dependency abstention through the local frontend and API. The README records the test set, latency methodology, and evaluation limits.

@@ -40,6 +40,27 @@ class ModuleGraphTests(unittest.TestCase):
             and self.nodes[edge["source"]].get("module_qualified_name", self.nodes[edge["source"]]["module"]) == source
         }
 
+    def test_lexical_reranking_prefers_the_dependency_subject_and_keeps_the_first_page(self):
+        self.write("__init__.py", "")
+        self.write("backend.py", "def read():\n    return 1\n")
+        self.write("service.py", """
+            from . import backend
+
+            def retrieve():
+                return backend.read()
+
+            def retrieve_later():
+                return retrieve()
+        """)
+        self.build()
+        retriever = HybridRetriever(index_dir=self.index, use_semantic=False)
+        query = "Does sample.service.retrieve call sample.backend.read?"
+        baseline = retriever.search(query, top_k=5, rerank=False)
+        ranked = retriever.search(query, top_k=5)
+        self.assertEqual({hit["document_id"] for hit in baseline}, {hit["document_id"] for hit in ranked})
+        self.assertEqual(ranked[0]["module_qualified_name"], "sample.service.retrieve")
+        self.assertTrue(ranked[0]["evidence"]["rerank"]["explicit_source"])
+
     def test_cross_file_aliases_and_duplicate_names_reach_the_correct_documents(self):
         self.write("__init__.py", "from .east import clean as tidy\n")
         self.write("east.py", """

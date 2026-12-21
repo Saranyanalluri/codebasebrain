@@ -89,15 +89,12 @@ def retrieval(index, expected):
     return results
 
 
-def compare(scenario, original, workspace, embeddings):
-    source = workspace / original.name
-    stage_source(original, source)
-    edited, symbols = SCENARIOS[scenario]
-    baseline, incremental, full = [workspace / name for name in ("baseline", "incremental", "full")]
+def seed_edits(source):
     (source / "phase7_old.py").write_text("def indexed_rename_fixture():\n    return 7\n", encoding="utf-8")
     (source / "phase7_deleted.py").write_text("def deleted_fixture():\n    return 1\n", encoding="utf-8")
-    initial_stats = measure(source, baseline, None, embeddings)
-    print(f"{scenario} baseline: {json.dumps(initial_stats)}", flush=True)
+
+
+def apply_edits(source, edited):
     (source / "phase7_old.py").rename(source / "phase7_renamed.py")
     (source / "phase7_deleted.py").unlink()
     with (source / edited).open("ab") as output:
@@ -109,6 +106,17 @@ def compare(scenario, original, workspace, embeddings):
         f"from {module} import incremental_probe\n\ndef call_incremental_probe():\n    return incremental_probe()\n",
         encoding="utf-8",
     )
+
+
+def compare(scenario, original, workspace, embeddings):
+    source = workspace / original.name
+    stage_source(original, source)
+    edited, symbols = SCENARIOS[scenario]
+    baseline, incremental, full = [workspace / name for name in ("baseline", "incremental", "full")]
+    seed_edits(source)
+    initial_stats = measure(source, baseline, None, embeddings)
+    print(f"{scenario} baseline: {json.dumps(initial_stats)}", flush=True)
+    apply_edits(source, edited)
     incremental_stats = measure(source, incremental, baseline, embeddings)
     print(f"{scenario} incremental: {json.dumps(incremental_stats)}", flush=True)
     full_stats = measure(source, full, None, embeddings)

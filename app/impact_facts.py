@@ -112,9 +112,17 @@ def file_facts(file, tree, symbols):
         shape = copy(node)
         if isinstance(node, ast.ClassDef):
             shape.body = [member for member in node.body if not isinstance(member, FUNCTIONS)]
-        digest = fingerprint(shape)
-        shape.name = ""
-        record = {"digest": digest, "rename_digest": fingerprint(shape)}
+        dumped = ast.dump(shape)
+        prefix = f"{type(shape).__name__}(name="
+        named = prefix + repr(shape.name)
+        if dumped.startswith(named):
+            unnamed = prefix + "''" + dumped[len(named):]
+        else:
+            # Keep the previous digest if a future Python changes AST formatting.
+            shape.name = ""
+            unnamed = ast.dump(shape)
+        record = {"digest": hashlib.sha256(dumped.encode()).hexdigest(),
+                  "rename_digest": hashlib.sha256(unnamed.encode()).hexdigest()}
         roles = roles_for(file, symbol, node, apps)
         if roles:
             record["roles"] = roles

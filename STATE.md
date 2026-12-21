@@ -1,5 +1,13 @@
 # Project state
 
+## v1.4.0 — Phase 10 benchmarking and performance optimization
+
+`feature/performance-optimization` starts at `v1.3.0` (`ef3e2a1`). The [release-tag CI](https://github.com/Saranyanalluri/codebasebrain/actions/runs/50741331838) passed before Phase 10 began. The lexical reranker restores the original three-repository MRR@5 from 0.833 to 0.889 with 9/9 Recall@5 and answer checks. The 60-question held-out set tied the symbol-aware baseline at 1.0000 MRR@5 and 30/30 Recall@5 with identical evidence scores. The broader benchmark covers 100 source-reviewed questions in five repositories. Expanded impact matched 32/33 expected callers with zero extras.
+
+Flask and GNM full and incremental runs matched all seven JSON artifacts byte for byte across engines. GNM incremental median wall time and peak RSS went from 6.7143 s and 252.57 MiB to 6.6249 s and 243.92 MiB. GNM full median was slower in this sample. Flask incremental time was essentially flat. A scoped Flask MiniLM experiment reused 22/25 embeddings. See the [benchmark results and limitations](README.md#phase-10-performance-evaluation).
+
+All 59 backend tests passed, including live MySQL. The production frontend build passed. An isolated Compose project reached healthy MySQL, API, and frontend status, and all four Playwright checks passed against it. The test project was stopped with its volumes retained. No dependency or schema changes. The release recheck reproduced the Flask hybrid MRR gap (0.6667 bundled vs. 0.6500 rebuilt, with 5/5 Recall@5 each). The 100-question set has source-reviewed labels and awaits independent reviewer sign-off. See [v1.4.0 release notes](https://github.com/Saranyanalluri/codebasebrain/releases/tag/v1.4.0) and [hosted CI](https://github.com/Saranyanalluri/codebasebrain/actions/workflows/tests.yml?query=branch%3Av1.4.0).
+
 ## v1.3.0 release — Phase 9 evidence verification and abstention
 
 Implemented and verified locally on `feature/evidence-verification`. The API and default CLI derive structured claims from indexed Python statements and direct static graph edges. Each source citation is checked against its snapshot, file, symbol, range, and excerpt. The UI shows supported claims, their evidence, and explanations for partial answers and abstentions. The citation-check endpoint reports stale and fabricated references, and saving a citation requires the current snapshot. Existing saved answers remain historical. No database migration or LLM is required.

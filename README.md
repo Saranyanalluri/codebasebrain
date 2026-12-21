@@ -1,4 +1,4 @@
-# CodebaseBrain v1.3.0
+# CodebaseBrain v1.4.0
 
 CodebaseBrain helps developers understand an unfamiliar Python repository. It indexes definitions, imports, and statically resolved calls so you can ask how a feature works, inspect its dependencies, and check an answer against cited source lines. The bundled Flask index works immediately from the CLI.
 
@@ -287,8 +287,55 @@ The v1.3.0 local verification passed 58 backend tests, including live MySQL, the
 | Flask hybrid Recall@5 | 5/5 | 5/5 |
 | Flask hybrid mean reciprocal rank | 0.667 | 0.650 |
 | Flask, Click, and Jinja lexical Recall@5 | 9/9 | 9/9 |
-| Three-repository lexical mean reciprocal rank | 0.889 | 0.833 |
+| Three-repository lexical mean reciprocal rank at 5 | 0.889 | 0.889 |
 | Citation-and-fact answer checks after the Phase 9 named-lookup fix | 9/9 | 9/9 |
+
+The original module-aware run scored 0.833 MRR@5. The lexical reranker restored the Flask request-dispatch result to first place. The reranker applies only to lexical retrieval. The legacy Flask hybrid gap (0.667 bundled versus 0.650 rebuilt on five questions) remains open. The reciprocal rank fusion experiment below is a separate benchmark configuration.
+
+### Phase 10 performance evaluation
+
+Local verification passed **59 backend tests**, including live MySQL, a frontend production build, and **four Playwright tests** against healthy MySQL, FastAPI, and Nginx Compose services.
+
+The [100-question set](tests/phase10_cases.py) uses source-reviewed labels for Flask `d318b683`, Requests `76dfda3`, Jinja 3.1.6, FastAPI `48f3584`, and GNM `90ba15b`. Labels were defined independently of system predictions. Independent reviewer sign-off remains outstanding. The 40 development cases guided reranker selection. The 60 held-out cases were frozen before scoring. The scoped replay indexes the listed source files and their package initializers. Many answerable questions explicitly name symbols. The results describe these source scopes and questions.
+
+Held-out retrieval used 20 candidates, fixed local settings, and three warm retrieval-plus-verification samples per question. Recall and MRR use the 30 labeled retrieval targets. The first-query timings and peak worker RSS are in the artifacts.
+
+| Mode | Recall@5 | MRR@5 | Warm p50 / p95 |
+| --- | ---: | ---: | ---: |
+| BM25 | 30/30 | 0.9178 | 2.604 / 13.322 ms |
+| Symbol-aware lexical | 30/30 | 1.0000 | 4.586 / 8.418 ms |
+| Symbol-aware with lightweight reranking | 30/30 | 1.0000 | 4.594 / 8.397 ms |
+| MiniLM | 22/30 | 0.5611 | 50.097 / 78.012 ms |
+| BM25 + MiniLM reciprocal rank fusion | 29/30 | 0.7928 | 55.071 / 80.147 ms |
+
+The reranker raised development MRR@5 from 0.9250 to 0.9500 with 20/20 Recall@5 and unchanged evidence scores. It tied the symbol-aware baseline on held-out cases. Across all five held-out modes, 39/39 emitted claims were supported, 68/68 citations were valid, all 30 unsupported questions correctly abstained with zero false acceptances, and 29/30 answerable questions were covered. The development symbol-aware runs had 26/31 supported claims and 17/20 covered answers. Broad Jinja render wording can still pick the wrong definition.
+
+Fresh worker loads for cached MiniLM took 14.24–20.68 s at 508.16–514.63 MiB peak RSS and reused every embedding. Lexical loads in that replay took 33.15–104.53 ms at 42.79–48.48 MiB. [Uncached held-out results](docs/benchmarks/phase10-retrieval-heldout.json), [cached startup](docs/benchmarks/phase10-cached-startup.json), and [development results](docs/benchmarks/phase10-retrieval-development.json) include per-repository observations.
+
+Controlled Flask and GNM indexing used three fresh workers per path and compared against v1.3.0 on the same edited snapshots. The table shows median wall time and peak worker RSS with embeddings disabled.
+
+| Scope and path | v1.3.0 time / RSS | Phase 10 time / RSS |
+| --- | ---: | ---: |
+| Flask full | 0.8082 s / 33.12 MiB | 0.7381 s / 33.01 MiB |
+| Flask incremental | 0.6648 s / 34.29 MiB | 0.6668 s / 34.35 MiB |
+| GNM full | 9.9809 s / 220.39 MiB | 15.0034 s / 219.88 MiB |
+| GNM incremental | 6.7143 s / 252.57 MiB | 6.6249 s / 243.92 MiB |
+
+The earlier GNM lexical incremental slowdown did not recur. Separate profiles showed less work in graph construction and serialization, while full GNM wall time was slower and varied substantially between samples. These measurements did not justify switching automatically to full indexing. All seven JSON artifacts matched byte for byte across paths and versions. In a separate two-source-file Flask MiniLM experiment, incremental reused 22/25 embeddings, took 15.65 s versus 16.76 s full, and used 504.25 versus 668.67 MiB median peak RSS. The maximum vector difference was `1.04e-7`. See the [lexical profiles and samples](docs/benchmarks/phase10-indexing.json) and [MiniLM experiment](docs/benchmarks/phase10-embedding-reuse.json).
+
+The [expanded impact check](docs/benchmarks/phase10-impact.json) matched 32 of 33 expected caller relationships across ten cases, with zero extra results (100% precision, 96.97% recall). The missed caller is `requests.api.request`. Its `with sessions.Session() as session` statement binds the return value of `Session.__enter__`, which returns `self` in the reviewed source. The analyzer leaves that receiver unresolved. A generic constructor-based shortcut would produce incorrect edges when `__enter__` returns a different object. Cold analysis ranged from 11.56 to 487.86 ms, warm p95 from 0.064 to 0.471 ms, and peak RSS from 52.3 to 111.0 MiB.
+
+Use the source revisions above without executing the analyzed packages. Replace the sample paths with your local source directories. The optional `--semantic` and `--embeddings` flags use the pinned local MiniLM model and require a populated model cache. Use a fresh `--workspace` for an embedding-cache miss and repeat against the same workspace for a cached start.
+
+```sh
+git worktree add --detach .local/phase10-baseline v1.3.0
+python -m tests.benchmark_retrieval_performance --flask data/repositories/flask/src/flask --requests .local/phase8-requests/src/requests --jinja .local/jinja/src/jinja2 --fastapi .local/phase10-fastapi/fastapi --gnm .local/phase7-gnm --split heldout --semantic --repeat 3 --output .local/heldout.json
+python -m tests.benchmark_index_profile --flask data/repositories/flask/src/flask --gnm .local/phase7-gnm --baseline-engine .local/phase10-baseline --repeat 3 --profile --output .local/indexing.json
+python -m tests.benchmark_index_profile --flask data/repositories/flask/src/flask --source-files __init__.py helpers.py --repeat 3 --embeddings --output .local/embedding-reuse.json
+python -m tests.benchmark_impact --expanded --flask data/repositories/flask/src/flask --requests .local/phase8-requests/src/requests --jinja .local/jinja/src/jinja2 --fastapi .local/phase10-fastapi/fastapi --gnm .local/phase7-gnm --output .local/impact.json
+```
+
+Use `--split development` for the development replay. The committed development report uses lexical modes only.
 
 ### Public repository ingestion
 
@@ -308,7 +355,8 @@ python -m unittest discover -v
 python -m tests.live_api_smoke
 python -m tests.live_api_smoke --github https://github.com/pallets/flask --subdirectory src/flask
 python -m tests.evaluate_retrieval
-python -m tests.evaluate_retrieval --index-dir data/indexes-flask-rebuilt
+python -m app.index_repository data/repositories/flask/src/flask .local/flask-hybrid-rebuild
+python -m tests.evaluate_retrieval --index-dir .local/flask-hybrid-rebuild
 python -m tests.benchmark_engine
 ```
 
@@ -409,7 +457,7 @@ python -m tests.benchmark_evidence --flask data/repositories/flask/src/flask --r
 
 Module-aware analysis follows statically identifiable absolute and relative imports within the indexed tree, including common aliases and re-exports. Import edges record syntax even when an import is conditional. Call edges carry the kind of evidence used to resolve them. Calls through unknown objects, competing receiver overrides, and ambiguous bindings stay unresolved. The graph cannot establish runtime behavior involving monkey-patching, custom import hooks, or dependencies outside the indexed tree. See [STATE.md](STATE.md) and [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md) for measured results and open work.
 
-The rebuilt index has lower mean reciprocal rank on the documented benchmark. The Compose deployment is designed for loopback use. Browser sessions stay in memory, and registration is available to clients that can reach the authenticated service. A source can be registered once per deployment.
+The scoped performance results leave open how well ranking handles unnamed symbols on full repositories. The Compose deployment is designed for loopback use. Browser sessions stay in memory, and registration is available to clients that can reach the authenticated service. A source can be registered once per deployment.
 
 ## Roadmap
 

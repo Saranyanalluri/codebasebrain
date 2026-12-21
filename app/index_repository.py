@@ -5,6 +5,7 @@ import ast
 from collections import Counter, defaultdict
 import hashlib
 import io
+from itertools import islice
 import json
 from pathlib import Path
 import sys
@@ -65,6 +66,8 @@ def file_changes(old, current, git_renames):
 def imports_for(tree, package):
     names = set()
     for node in ast.walk(tree):
+        if not isinstance(node, (ast.Import, ast.ImportFrom)):
+            continue
         for _, binding in import_bindings(node, package):
             names.add(binding.module)
             if binding.member and binding.member != "*":
@@ -120,15 +123,20 @@ def load_baseline(previous, manifest):
                 return None
             symbols_by_file[symbol["file"]].append(symbol)
             docs_by_file[document["file"]].append(document)
-        module_nodes = {node["file"]: node for node in graph["nodes"] if node["type"] == "module"}
-        if module_nodes.keys() != manifest["files"].keys():
+        if {node["file"] for node in graph["nodes"] if node["type"] == "module"} != manifest["files"].keys():
             return None
-        edges = defaultdict(list)
-        for edge in graph["edges"]:
-            edges[edge["type"] in CLASS_EDGES, edge["file"]].append(edge)
-        return symbols_by_file, docs_by_file, module_nodes, edges
+        return symbols_by_file, docs_by_file, graph
     except (OSError, ValueError, KeyError, TypeError):
         return None
+
+
+def write_artifact(path, data):
+    # Preserve the existing JSON bytes while coalescing small encoder writes.
+    chunks = json.JSONEncoder(indent=2).iterencode(data)
+    with path.open("w", encoding="utf-8") as output:
+        while block := "".join(islice(chunks, 512)):
+            output.write(block)
+        output.write("\n")
 
 
 def update_index(repository_path, index_dir, *, previous=None, full=False, embeddings=False,
@@ -178,9 +186,15 @@ def update_index(repository_path, index_dir, *, previous=None, full=False, embed
                  renamed_files=len(renamed), unchanged_files=len((files.keys() & old.keys()) - modified),
                  graph_files_rebuilt=len(affected))
 
-    symbols_by_file, docs_by_file, nodes_by_file, edges_by_file = baseline or (
-        defaultdict(list), defaultdict(list), {}, defaultdict(list),
-    )
+    symbols_by_file, docs_by_file, prior_graph = baseline or (defaultdict(list), defaultdict(list), None)
+    nodes_by_file, edges_by_file = {}, defaultdict(list)
+    reusable = paths.keys() - affected
+    if prior_graph is not None and reusable:
+        nodes_by_file.update((node["file"], node) for node in prior_graph["nodes"]
+                             if node["type"] == "module" and node["file"] in reusable)
+        for edge in prior_graph["edges"]:
+            if edge["file"] in reusable:
+                edges_by_file[edge["type"] in CLASS_EDGES, edge["file"]].append(edge)
     modules, graph_symbols = [], []
     for file in paths:
         if file not in affected:
@@ -193,9 +207,6 @@ def update_index(repository_path, index_dir, *, previous=None, full=False, embed
         graph_symbols.extend(symbols_by_file[file])
     resolver = ModuleGraph(modules, graph_symbols)
     changed_graph = resolver.build()
-    for file in affected:
-        for phase in (True, False):
-            edges_by_file.pop((phase, file), None)
     for edge in changed_graph["edges"]:
         edges_by_file[edge["type"] in CLASS_EDGES, edge["file"]].append(edge)
     nodes_by_file.update((module.file, module.graph_node()) for module in modules)
@@ -218,7 +229,8 @@ def update_index(repository_path, index_dir, *, previous=None, full=False, embed
         "changes": [],
     }
     if previous_impact is not None and (changed or baseline is None):
-        prior_graph = json.loads((previous / "code_graph.json").read_text(encoding="utf-8"))
+        if prior_graph is None:
+            prior_graph = json.loads((previous / "code_graph.json").read_text(encoding="utf-8"))
         comparison["changes"] = change_records(previous_files, impact_files, prior_graph, graph, renamed, git_paths)
         if comparison["changes"]:
             comparison["previous_graph"] = prior_graph
@@ -235,6 +247,7 @@ def update_index(repository_path, index_dir, *, previous=None, full=False, embed
         for document in docs_by_file[file]:
             document["id"] = len(documents)
             documents.append(document)
+    del resolver, modules, parsed
 
     nodes = {node["symbol_id"]: node for node in graph["nodes"]}
     name_counts = Counter(symbol["qualified_name"] for symbol in symbols)
@@ -273,9 +286,7 @@ def update_index(repository_path, index_dir, *, previous=None, full=False, embed
         staged = Path(temporary) / "index"
         staged.mkdir()
         for filename, data in artifacts.items():
-            with (staged / filename).open("w", encoding="utf-8") as output:
-                json.dump(data, output, indent=2)
-                output.write("\n")
+            write_artifact(staged / filename, data)
         if embeddings and documents:
             from app.semantic_retriever import SemanticRetriever
 

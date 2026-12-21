@@ -35,9 +35,34 @@ CASES = {
     }),
 }
 
+EXPANDED = {
+    "flask": [("app.py", "Flask.preprocess_request", 2, {
+        ("app.py", "Flask.full_dispatch_request"), ("app.py", "Flask.wsgi_app"),
+    }), ("app.py", "Flask.full_dispatch_request", 2, {
+        ("app.py", "Flask.wsgi_app"), ("app.py", "Flask.__call__"),
+    })],
+    "requests": [("sessions.py", "Session.request", 1, {
+        ("sessions.py", f"Session.{verb}") for verb in ("get", "head", "options", "post", "put", "patch", "delete")
+    } | {("api.py", "request")}), ("sessions.py", "Session.prepare_request", 1, {("sessions.py", "Session.request")})],
+    "jinja": [("loaders.py", "split_template_path", 1, {
+        ("loaders.py", "FileSystemLoader.get_source"), ("loaders.py", "PackageLoader.get_source"),
+    })],
+    "fastapi": [("routing.py", "get_request_handler", 1, {("routing.py", "APIRoute.get_route_handler")})],
+    "gnm": [("gnm/prediction/predictors/trackers/tracker.py", "sort_track_tubes", 1, {
+        ("gnm/prediction/predictors/trackers/tracker_test.py", "TrackerTest.test_sort_track_tubes"),
+        ("gnm/prediction/predictors/trackers/tracker_test.py", "TrackerTest.test_sort_track_tubes_unsupported_order_raises"),
+        ("gnm/prediction/predictors/trackers/confidence_tracker.py", "ConfidenceTracker.track_in_video"),
+        ("gnm/prediction/predictors/trackers/landmark_tracker.py", "LandmarkTracker.track_in_video"),
+    })],
+}
 
-def measure(index_dir, scenario):
-    file, name, depth, expected = CASES[scenario]
+
+def scenario_cases(scenario, expanded):
+    return ([CASES[scenario]] if scenario in CASES else []) + (EXPANDED.get(scenario, []) if expanded else [])
+
+
+def measure(index_dir, scenario, case):
+    file, name, depth, expected = case
     start = time.perf_counter()
     index = ImpactIndex(index_dir)
     changes = index.changes(0, 100)
@@ -57,10 +82,11 @@ def measure(index_dir, scenario):
     tp = len(expected & predicted)
     precision = tp / len(predicted) if predicted else 0.0
     recall = tp / len(expected)
-    print(json.dumps({"case": scenario, "changed_symbols": changes["total"], "true_positives": tp,
+    print(json.dumps({"case": scenario, "target": name, "changed_symbols": changes["total"], "true_positives": tp,
                       "expected": len(expected), "reported": len(predicted), "precision": precision, "recall": recall,
                       "missing": sorted(expected - predicted), "unexpected": sorted(predicted - expected),
                       "cold_ms": round(cold_ms, 2), "warm_median_ms": round(median(samples), 3),
+                      "warm_p95_ms": round(sorted(samples)[23], 3),
                       "peak_rss_mib": round(peak_rss_mib(), 1)}), flush=True)
 
 
@@ -75,7 +101,7 @@ def edit_symbol(path, name):
     path.write_text("".join(lines), encoding="utf-8")
 
 
-def scenario_run(original, workspace, scenario):
+def scenario_run(original, workspace, scenario, expanded):
     source = workspace / original.name
     stage_source(original, source)
     env = {name: value for name, value in os.environ.items() if not name.upper().startswith("GIT_")}
@@ -90,30 +116,44 @@ def scenario_run(original, workspace, scenario):
     git("commit", "-m", "Baseline source fixture")
     baseline, edited = workspace / "baseline", workspace / "edited"
     update_index(source, baseline, revision=git("rev-parse", "HEAD").decode().strip())
-    file, name, _, _ = CASES[scenario]
-    edit_symbol(source / file, name)
+    selected = scenario_cases(scenario, expanded)
+    for file, name, _, _ in selected:
+        edit_symbol(source / file, name)
     paths = {path.relative_to(source).as_posix() for path in source.rglob("*.py")}
     metadata = git_changed_paths(git("diff", "--name-status", "-z", "HEAD"), (), paths, paths)
     update_index(source, edited, previous=baseline, git_renames=metadata["renames"],
                  git_paths=metadata["changed_paths"], git_diff_available=True)
-    subprocess.run([sys.executable, "-m", "tests.benchmark_impact", "--measure", scenario, str(edited)], check=True)
+    for index in range(len(selected)):
+        command = [sys.executable, "-m", "tests.benchmark_impact", "--measure", scenario, str(edited), str(index)]
+        if expanded:
+            command.append("--expanded")
+        yield json.loads(subprocess.check_output(command, text=True))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in CASES:
+    for name in CASES.keys() | EXPANDED.keys():
         parser.add_argument("--" + name, type=Path)
-    parser.add_argument("--measure", nargs=2)
+    parser.add_argument("--measure", nargs=3)
+    parser.add_argument("--expanded", action="store_true")
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.measure:
-        scenario, directory = args.measure
-        measure(Path(directory), scenario)
+        scenario, directory, index = args.measure
+        measure(Path(directory), scenario, scenario_cases(scenario, args.expanded)[int(index)])
         return
-    for scenario in CASES:
+    rows = []
+    order = tuple(dict.fromkeys((*CASES, *EXPANDED))) if args.expanded else CASES
+    for scenario in order:
         original = getattr(args, scenario)
         if original:
             with TemporaryDirectory(prefix="codebasebrain-impact-") as temporary:
-                scenario_run(original.resolve(), Path(temporary), scenario)
+                for row in scenario_run(original.resolve(), Path(temporary), scenario, args.expanded):
+                    print(json.dumps(row), flush=True)
+                    rows.append(row)
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

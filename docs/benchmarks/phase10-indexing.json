@@ -1,0 +1,1244 @@
+[
+  {
+    "scope": "flask",
+    "embeddings": false,
+    "prior": {
+      "mode": "full",
+      "fallback_reason": null,
+      "source_revision": null,
+      "graph_files_rebuilt": 26,
+      "reused_documents": 0,
+      "embeddings_enabled": false,
+      "embedding_hits": 0,
+      "embedding_misses": 0,
+      "added_files": 26,
+      "modified_files": 0,
+      "deleted_files": 0,
+      "renamed_files": 0,
+      "unchanged_files": 0,
+      "duration_seconds": 0.875,
+      "documents": 406,
+      "edges": 656,
+      "peak_rss_mib": 33.38,
+      "wall_seconds": 1.4579
+    },
+    "equivalent_artifacts": {
+      "symbols.json": "8b9074d50304b5bc1c860d3d9d1fdad6d64589b163447f8fdd9302b3a4e6f8e8",
+      "resolved_calls.json": "d640bf54c57528c781a17ffcca87994b98e18c81d1fa2283462d81bfa570e860",
+      "resolved_imports.json": "7cbd8d951122606ca4f3dc24373c8eb65c69650ffc6273b545a5d6bdf6fe52a8",
+      "code_graph.json": "3c0bd2d7db3449b1137eae8fb498f99e81b8d99f1b88b7baa6d32b8db4801fae",
+      "code_documents.json": "ba591f567629b8741cd7462ea22f6a25a74b044c5acd084bc925c060faf9849d",
+      "impact_facts.json": "25207ce8fb7204da4aeef8bce86df0158a4138c60e0f7f56e9fa239caf504f78",
+      "index_manifest.json": "e828c25b20449a1b5e0cb033b1686c15f8175166101ce8d1793b292b93be141e"
+    },
+    "results": {
+      "current/full": {
+        "runs": [
+          {
+            "mode": "full",
+            "fallback_reason": null,
+            "source_revision": null,
+            "graph_files_rebuilt": 26,
+            "reused_documents": 0,
+            "embeddings_enabled": false,
+            "embedding_hits": 0,
+            "embedding_misses": 0,
+            "added_files": 26,
+            "modified_files": 0,
+            "deleted_files": 0,
+            "renamed_files": 0,
+            "unchanged_files": 0,
+            "duration_seconds": 0.5,
+            "documents": 407,
+            "edges": 658,
+            "peak_rss_mib": 33.12,
+            "wall_seconds": 0.836
+          },
+          {
+            "mode": "full",
+            "fallback_reason": null,
+            "source_revision": null,
+            "graph_files_rebuilt": 26,
+            "reused_documents": 0,
+            "embeddings_enabled": false,
+            "embedding_hits": 0,
+            "embedding_misses": 0,
+            "added_files": 26,
+            "modified_files": 0,
+            "deleted_files": 0,
+            "renamed_files": 0,
+            "unchanged_files": 0,
+            "duration_seconds": 0.422,
+            "documents": 407,
+            "edges": 658,
+            "peak_rss_mib": 32.78,
+            "wall_seconds": 0.7381
+          },
+          {
+            "mode": "full",
+            "fallback_reason": null,
+            "source_revision": null,
+            "graph_files_rebuilt": 26,
+            "reused_documents": 0,
+            "embeddings_enabled": false,
+            "embedding_hits": 0,
+            "embedding_misses": 0,
+            "added_files": 26,
+            "modified_files": 0,
+            "deleted_files": 0,
+            "renamed_files": 0,
+            "unchanged_files": 0,
+            "duration_seconds": 0.422,
+            "documents": 407,
+            "edges": 658,
+            "peak_rss_mib": 33.01,
+            "wall_seconds": 0.7127
+          }
+        ],
+        "median_wall_seconds": 0.7381,
+        "median_peak_rss_mib": 33.01
+      },
+      "v1.3.0/full": {
+        "runs": [
+          {
+            "mode": "full",
+            "fallback_reason": null,
+            "source_revision": null,
+            "graph_files_rebuilt": 26,
+            "reused_documents": 0,
+            "embeddings_enabled": false,
+            "embedding_hits": 0,
+            "embedding_misses": 0,
+            "added_files": 26,
+            "modified_files": 0,
+            "deleted_files": 0,
+            "renamed_files": 0,
+            "unchanged_files": 0,
+            "duration_seconds": 0.468,
+            "documents": 407,
+            "edges": 658,
+            "peak_rss_mib": 33.1,
+            "wall_seconds": 0.8209
+          },
+          {
+            "mode": "full",
+            "fallback_reason": null,
+            "source_revision": null,
+            "graph_files_rebuilt": 26,
+            "reused_documents": 0,
+            "embeddings_enabled": false,
+            "embedding_hits": 0,
+            "embedding_misses": 0,
+            "added_files": 26,
+            "modified_files": 0,
+            "deleted_files": 0,
+            "renamed_files": 0,
+            "unchanged_files": 0,
+            "duration_seconds": 0.5,
+            "documents": 407,
+            "edges": 658,
+            "peak_rss_mib": 33.12,
+            "wall_seconds": 0.8082
+          },
+          {
+            "mode": "full",
+            "fallback_reason": null,
+            "source_revision": null,
+            "graph_files_rebuilt": 26,
+            "reused_documents": 0,
+            "embeddings_enabled": false,
+            "embedding_hits": 0,
+            "embedding_misses": 0,
+            "added_files": 26,
+            "modified_files": 0,
+            "deleted_files": 0,
+            "renamed_files": 0,
+            "unchanged_files": 0,
+            "duration_seconds": 0.485,
+            "documents": 407,
+            "edges": 658,
+            "peak_rss_mib": 33.29,
+            "wall_seconds": 0.7954
+          }
+        ],
+        "median_wall_seconds": 0.8082,
+        "median_peak_rss_mib": 33.12
+      },
+      "current/incremental": {
+        "runs": [
+          {
+            "mode": "incremental",
+            "fallback_reason": null,
+            "source_revision": null,
+            "graph_files_rebuilt": 26,
+            "reused_documents": 382,
+            "embeddings_enabled": false,
+            "embedding_hits": 0,
+            "embedding_misses": 0,
+            "added_files": 1,
+            "modified_files": 1,
+            "deleted_files": 1,
+            "renamed_files": 1,
+            "unchanged_files": 23,
+            "duration_seconds": 0.5,
+            "documents": 407,
+            "edges": 658,
+            "peak_rss_mib": 34.43,
+            "wall_seconds": 0.8017
+          },
+          {
+            "mode": "incremental",
+            "fallback_reason": null,
+            "source_revision": null,
+            "graph_files_rebuilt": 26,
+            "reused_documents": 382,
+            "embeddings_enabled": false,
+            "embedding_hits": 0,
+            "embedding_misses": 0,
+            "added_files": 1,
+            "modified_files": 1,
+            "deleted_files": 1,
+            "renamed_files": 1,
+            "unchanged_files": 23,
+            "duration_seconds": 0.328,
+            "documents": 407,
+            "edges": 658,
+            "peak_rss_mib": 34.05,
+            "wall_seconds": 0.6668
+          },
+          {
+            "mode": "incremental",
+            "fallback_reason": null,
+            "source_revision": null,
+            "graph_files_rebuilt": 26,
+            "reused_documents": 382,
+            "embeddings_enabled": false,
+            "embedding_hits": 0,
+            "embedding_misses": 0,
+            "added_files": 1,
+            "modified_files": 1,
+            "deleted_files": 1,
+            "renamed_files": 1,
+            "unchanged_files": 23,
+            "duration_seconds": 0.328,
+            "documents": 407,
+            "edges": 658,
+            "peak_rss_mib": 34.35,
+            "wall_seconds": 0.6457
+          }
+        ],
+        "median_wall_seconds": 0.6668,
+        "median_peak_rss_mib": 34.35
+      },
+      "v1.3.0/incremental": {
+        "runs": [
+          {
+            "mode": "incremental",
+            "fallback_reason": null,
+            "source_revision": null,
+            "graph_files_rebuilt": 26,
+            "reused_documents": 382,
+            "embeddings_enabled": false,
+            "embedding_hits": 0,
+            "embedding_misses": 0,
+            "added_files": 1,
+            "modified_files": 1,
+            "deleted_files": 1,
+            "renamed_files": 1,
+            "unchanged_files": 23,
+            "duration_seconds": 0.328,
+            "documents": 407,
+            "edges": 658,
+            "peak_rss_mib": 34.29,
+            "wall_seconds": 0.6454
+          },
+          {
+            "mode": "incremental",
+            "fallback_reason": null,
+            "source_revision": null,
+            "graph_files_rebuilt": 26,
+            "reused_documents": 382,
+            "embeddings_enabled": false,
+            "embedding_hits": 0,
+            "embedding_misses": 0,
+            "added_files": 1,
+            "modified_files": 1,
+            "deleted_files": 1,
+            "renamed_files": 1,
+            "unchanged_files": 23,
+            "duration_seconds": 0.375,
+            "documents": 407,
+            "edges": 658,
+            "peak_rss_mib": 34.17,
+            "wall_seconds": 0.6869
+          },
+          {
+            "mode": "incremental",
+            "fallback_reason": null,
+            "source_revision": null,
+            "graph_files_rebuilt": 26,
+            "reused_documents": 382,
+            "embeddings_enabled": false,
+            "embedding_hits": 0,
+            "embedding_misses": 0,
+            "added_files": 1,
+            "modified_files": 1,
+            "deleted_files": 1,
+            "renamed_files": 1,
+            "unchanged_files": 23,
+            "duration_seconds": 0.36,
+            "documents": 407,
+            "edges": 658,
+            "peak_rss_mib": 34.68,
+            "wall_seconds": 0.6648
+          }
+        ],
+        "median_wall_seconds": 0.6648,
+        "median_peak_rss_mib": 34.29
+      }
+    },
+    "profiles": {
+      "current/full": [
+        {
+          "function": "encoder.py:_iterencode_list",
+          "calls": 95834,
+          "self_s": 0.0344,
+          "cumulative_s": 0.1009
+        },
+        {
+          "function": "encoder.py:_iterencode_dict",
+          "calls": 239506,
+          "self_s": 0.0873,
+          "cumulative_s": 0.1322
+        },
+        {
+          "function": "encoder.py:_iterencode",
+          "calls": 102810,
+          "self_s": 0.0292,
+          "cumulative_s": 0.1775
+        },
+        {
+          "function": "pathlib.py:read_bytes",
+          "calls": 26,
+          "self_s": 0.0002,
+          "cumulative_s": 0.012
+        },
+        {
+          "function": "code_document.py:build_documents",
+          "calls": 26,
+          "self_s": 0.0011,
+          "cumulative_s": 0.0068
+        },
+        {
+          "function": "impact_facts.py:file_facts",
+          "calls": 26,
+          "self_s": 0.006,
+          "cumulative_s": 0.2395
+        },
+        {
+          "function": "index_repository.py:parse_source",
+          "calls": 26,
+          "self_s": 0.0003,
+          "cumulative_s": 0.0625
+        },
+        {
+          "function": "index_repository.py:write_artifact",
+          "calls": 8,
+          "self_s": 0.0007,
+          "cumulative_s": 0.2268
+        },
+        {
+          "function": "module_graph.py:parse_module",
+          "calls": 26,
+          "self_s": 0.0001,
+          "cumulative_s": 0.0493
+        },
+        {
+          "function": "module_graph.py:build",
+          "calls": 1,
+          "self_s": 0.001,
+          "cumulative_s": 0.3327
+        },
+        {
+          "function": "~:<built-in method _hashlib.openssl_sha256>",
+          "calls": 866,
+          "self_s": 0.0032,
+          "cumulative_s": 0.0032
+        }
+      ],
+      "v1.3.0/full": [
+        {
+          "function": "__init__.py:dump",
+          "calls": 8,
+          "self_s": 0.0493,
+          "cumulative_s": 0.2881
+        },
+        {
+          "function": "encoder.py:_iterencode_list",
+          "calls": 95834,
+          "self_s": 0.0383,
+          "cumulative_s": 0.111
+        },
+        {
+          "function": "encoder.py:_iterencode_dict",
+          "calls": 239506,
+          "self_s": 0.0944,
+          "cumulative_s": 0.1428
+        },
+        {
+          "function": "encoder.py:_iterencode",
+          "calls": 102810,
+          "self_s": 0.0316,
+          "cumulative_s": 0.193
+        },
+        {
+          "function": "pathlib.py:read_bytes",
+          "calls": 26,
+          "self_s": 0.0002,
+          "cumulative_s": 0.0086
+        },
+        {
+          "function": "code_document.py:build_documents",
+          "calls": 26,
+          "self_s": 0.001,
+          "cumulative_s": 0.0067
+        },
+        {
+          "function": "impact_facts.py:file_facts",
+          "calls": 26,
+          "self_s": 0.0034,
+          "cumulative_s": 0.431
+        },
+        {
+          "function": "index_repository.py:parse_source",
+          "calls": 26,
+          "self_s": 0.0003,
+          "cumulative_s": 0.0635
+        },
+        {
+          "function": "module_graph.py:parse_module",
+          "calls": 26,
+          "self_s": 0.0001,
+          "cumulative_s": 0.0444
+        },
+        {
+          "function": "module_graph.py:build",
+          "calls": 1,
+          "self_s": 0.001,
+          "cumulative_s": 0.4408
+        },
+        {
+          "function": "~:<built-in method _hashlib.openssl_sha256>",
+          "calls": 866,
+          "self_s": 0.0044,
+          "cumulative_s": 0.0044
+        }
+      ],
+      "current/incremental": [
+        {
+          "function": "encoder.py:_iterencode_list",
+          "calls": 149405,
+          "self_s": 0.0568,
+          "cumulative_s": 0.165
+        },
+        {
+          "function": "encoder.py:_iterencode_dict",
+          "calls": 469155,
+          "self_s": 0.1756,
+          "cumulative_s": 0.2578
+        },
+        {
+          "function": "encoder.py:_iterencode",
+          "calls": 162969,
+          "self_s": 0.0475,
+          "cumulative_s": 0.3216
+        },
+        {
+          "function": "pathlib.py:read_bytes",
+          "calls": 49,
+          "self_s": 0.0002,
+          "cumulative_s": 0.0124
+        },
+        {
+          "function": "pathlib.py:read_text",
+          "calls": 5,
+          "self_s": 0.0,
+          "cumulative_s": 0.0053
+        },
+        {
+          "function": "code_document.py:build_documents",
+          "calls": 3,
+          "self_s": 0.0001,
+          "cumulative_s": 0.0004
+        },
+        {
+          "function": "impact_facts.py:file_facts",
+          "calls": 3,
+          "self_s": 0.0004,
+          "cumulative_s": 0.0137
+        },
+        {
+          "function": "impact_facts.py:change_records",
+          "calls": 1,
+          "self_s": 0.002,
+          "cumulative_s": 0.0057
+        },
+        {
+          "function": "index_repository.py:affected_files",
+          "calls": 1,
+          "self_s": 0.0009,
+          "cumulative_s": 0.0047
+        },
+        {
+          "function": "index_repository.py:parse_source",
+          "calls": 26,
+          "self_s": 0.0003,
+          "cumulative_s": 0.0605
+        },
+        {
+          "function": "index_repository.py:load_baseline",
+          "calls": 1,
+          "self_s": 0.0006,
+          "cumulative_s": 0.0108
+        },
+        {
+          "function": "index_repository.py:write_artifact",
+          "calls": 8,
+          "self_s": 0.001,
+          "cumulative_s": 0.3894
+        },
+        {
+          "function": "module_graph.py:parse_module",
+          "calls": 26,
+          "self_s": 0.0001,
+          "cumulative_s": 0.0439
+        },
+        {
+          "function": "module_graph.py:build",
+          "calls": 1,
+          "self_s": 0.0009,
+          "cumulative_s": 0.3205
+        },
+        {
+          "function": "~:<built-in method _hashlib.openssl_sha256>",
+          "calls": 79,
+          "self_s": 0.0007,
+          "cumulative_s": 0.0007
+        }
+      ],
+      "v1.3.0/incremental": [
+        {
+          "function": "__init__.py:dump",
+          "calls": 8,
+          "self_s": 0.0816,
+          "cumulative_s": 0.4897
+        },
+        {
+          "function": "encoder.py:_iterencode_list",
+          "calls": 149405,
+          "self_s": 0.0586,
+          "cumulative_s": 0.1709
+        },
+        {
+          "function": "encoder.py:_iterencode_dict",
+          "calls": 469155,
+          "self_s": 0.184,
+          "cumulative_s": 0.2697
+        },
+        {
+          "function": "encoder.py:_iterencode",
+          "calls": 162969,
+          "self_s": 0.0507,
+          "cumulative_s": 0.3379
+        },
+        {
+          "function": "pathlib.py:read_bytes",
+          "calls": 49,
+          "self_s": 0.0002,
+          "cumulative_s": 0.0107
+        },
+        {
+          "function": "pathlib.py:read_text",
+          "calls": 6,
+          "self_s": 0.0001,
+          "cumulative_s": 0.0073
+        },
+        {
+          "function": "code_document.py:build_documents",
+          "calls": 3,
+          "self_s": 0.0001,
+          "cumulative_s": 0.0004
+        },
+        {
+          "function": "impact_facts.py:file_facts",
+          "calls": 3,
+          "self_s": 0.0003,
+          "cumulative_s": 0.0232
+        },
+        {
+          "function": "impact_facts.py:change_records",
+          "calls": 1,
+          "self_s": 0.002,
+          "cumulative_s": 0.0057
+        },
+        {
+          "function": "index_repository.py:affected_files",
+          "calls": 1,
+          "self_s": 0.0008,
+          "cumulative_s": 0.0046
+        },
+        {
+          "function": "index_repository.py:parse_source",
+          "calls": 26,
+          "self_s": 0.0003,
+          "cumulative_s": 0.0616
+        },
+        {
+          "function": "index_repository.py:load_baseline",
+          "calls": 1,
+          "self_s": 0.0008,
+          "cumulative_s": 0.0128
+        },
+        {
+          "function": "module_graph.py:parse_module",
+          "calls": 26,
+          "self_s": 0.0002,
+          "cumulative_s": 0.0474
+        },
+        {
+          "function": "module_graph.py:build",
+          "calls": 1,
+          "self_s": 0.001,
+          "cumulative_s": 0.4213
+        },
+        {
+          "function": "~:<built-in method _hashlib.openssl_sha256>",
+          "calls": 79,
+          "self_s": 0.0007,
+          "cumulative_s": 0.0007
+        }
+      ]
+    }
+  },
+  {
+    "scope": "gnm",
+    "embeddings": false,
+    "prior": {
+      "mode": "full",
+      "fallback_reason": null,
+      "source_revision": null,
+      "graph_files_rebuilt": 311,
+      "reused_documents": 0,
+      "embeddings_enabled": false,
+      "embedding_hits": 0,
+      "embedding_misses": 0,
+      "added_files": 311,
+      "modified_files": 0,
+      "deleted_files": 0,
+      "renamed_files": 0,
+      "unchanged_files": 0,
+      "duration_seconds": 13.937,
+      "documents": 4260,
+      "edges": 11765,
+      "peak_rss_mib": 220.06,
+      "wall_seconds": 14.3456
+    },
+    "equivalent_artifacts": {
+      "symbols.json": "0b150cb27f747e279feb09fb4c5eae4544a4020299b0e6c1bcac722125b263c1",
+      "resolved_calls.json": "17c2616c1f716bfa1cb5d81fd3f0ce40465fb6a4176868c764e58944224de48a",
+      "resolved_imports.json": "644e09ef47e117fa38f8c422ea327e78b743c4c17dbf73337aa47c636183e435",
+      "code_graph.json": "fd1ba059da0cc9b0839c5672e94224e794d953d8d2a6e13712b19ddd4396545d",
+      "code_documents.json": "7c5aef8fc7245da5316ffff3f849db2bbd54b3d55d5f232a3d112dbc9b9fc0a9",
+      "impact_facts.json": "d3a267e49b86d44eafb03b73900698cd75f9cdfedfe8ac374276ee8e59a76fcd",
+      "index_manifest.json": "edbb72b1daa2588bb448c99aa2a4ae517e79250667933f644e2cd42555bb4d88"
+    },
+    "results": {
+      "current/full": {
+        "runs": [
+          {
+            "mode": "full",
+            "fallback_reason": null,
+            "source_revision": null,
+            "graph_files_rebuilt": 311,
+            "reused_documents": 0,
+            "embeddings_enabled": false,
+            "embedding_hits": 0,
+            "embedding_misses": 0,
+            "added_files": 311,
+            "modified_files": 0,
+            "deleted_files": 0,
+            "renamed_files": 0,
+            "unchanged_files": 0,
+            "duration_seconds": 7.797,
+            "documents": 4261,
+            "edges": 11767,
+            "peak_rss_mib": 219.91,
+            "wall_seconds": 8.1333
+          },
+          {
+            "mode": "full",
+            "fallback_reason": null,
+            "source_revision": null,
+            "graph_files_rebuilt": 311,
+            "reused_documents": 0,
+            "embeddings_enabled": false,
+            "embedding_hits": 0,
+            "embedding_misses": 0,
+            "added_files": 311,
+            "modified_files": 0,
+            "deleted_files": 0,
+            "renamed_files": 0,
+            "unchanged_files": 0,
+            "duration_seconds": 17.25,
+            "documents": 4261,
+            "edges": 11767,
+            "peak_rss_mib": 219.55,
+            "wall_seconds": 17.6996
+          },
+          {
+            "mode": "full",
+            "fallback_reason": null,
+            "source_revision": null,
+            "graph_files_rebuilt": 311,
+            "reused_documents": 0,
+            "embeddings_enabled": false,
+            "embedding_hits": 0,
+            "embedding_misses": 0,
+            "added_files": 311,
+            "modified_files": 0,
+            "deleted_files": 0,
+            "renamed_files": 0,
+            "unchanged_files": 0,
+            "duration_seconds": 14.36,
+            "documents": 4261,
+            "edges": 11767,
+            "peak_rss_mib": 219.88,
+            "wall_seconds": 15.0034
+          }
+        ],
+        "median_wall_seconds": 15.0034,
+        "median_peak_rss_mib": 219.88
+      },
+      "v1.3.0/full": {
+        "runs": [
+          {
+            "mode": "full",
+            "fallback_reason": null,
+            "source_revision": null,
+            "graph_files_rebuilt": 311,
+            "reused_documents": 0,
+            "embeddings_enabled": false,
+            "embedding_hits": 0,
+            "embedding_misses": 0,
+            "added_files": 311,
+            "modified_files": 0,
+            "deleted_files": 0,
+            "renamed_files": 0,
+            "unchanged_files": 0,
+            "duration_seconds": 9.531,
+            "documents": 4261,
+            "edges": 11767,
+            "peak_rss_mib": 220.16,
+            "wall_seconds": 9.9809
+          },
+          {
+            "mode": "full",
+            "fallback_reason": null,
+            "source_revision": null,
+            "graph_files_rebuilt": 311,
+            "reused_documents": 0,
+            "embeddings_enabled": false,
+            "embedding_hits": 0,
+            "embedding_misses": 0,
+            "added_files": 311,
+            "modified_files": 0,
+            "deleted_files": 0,
+            "renamed_files": 0,
+            "unchanged_files": 0,
+            "duration_seconds": 9.265,
+            "documents": 4261,
+            "edges": 11767,
+            "peak_rss_mib": 220.39,
+            "wall_seconds": 9.6825
+          },
+          {
+            "mode": "full",
+            "fallback_reason": null,
+            "source_revision": null,
+            "graph_files_rebuilt": 311,
+            "reused_documents": 0,
+            "embeddings_enabled": false,
+            "embedding_hits": 0,
+            "embedding_misses": 0,
+            "added_files": 311,
+            "modified_files": 0,
+            "deleted_files": 0,
+            "renamed_files": 0,
+            "unchanged_files": 0,
+            "duration_seconds": 14.422,
+            "documents": 4261,
+            "edges": 11767,
+            "peak_rss_mib": 220.69,
+            "wall_seconds": 15.1499
+          }
+        ],
+        "median_wall_seconds": 9.9809,
+        "median_peak_rss_mib": 220.39
+      },
+      "current/incremental": {
+        "runs": [
+          {
+            "mode": "incremental",
+            "fallback_reason": null,
+            "source_revision": null,
+            "graph_files_rebuilt": 304,
+            "reused_documents": 4253,
+            "embeddings_enabled": false,
+            "embedding_hits": 0,
+            "embedding_misses": 0,
+            "added_files": 1,
+            "modified_files": 1,
+            "deleted_files": 1,
+            "renamed_files": 1,
+            "unchanged_files": 308,
+            "duration_seconds": 6.25,
+            "documents": 4261,
+            "edges": 11767,
+            "peak_rss_mib": 243.92,
+            "wall_seconds": 6.6249
+          },
+          {
+            "mode": "incremental",
+            "fallback_reason": null,
+            "source_revision": null,
+            "graph_files_rebuilt": 304,
+            "reused_documents": 4253,
+            "embeddings_enabled": false,
+            "embedding_hits": 0,
+            "embedding_misses": 0,
+            "added_files": 1,
+            "modified_files": 1,
+            "deleted_files": 1,
+            "renamed_files": 1,
+            "unchanged_files": 308,
+            "duration_seconds": 5.843,
+            "documents": 4261,
+            "edges": 11767,
+            "peak_rss_mib": 243.79,
+            "wall_seconds": 6.2329
+          },
+          {
+            "mode": "incremental",
+            "fallback_reason": null,
+            "source_revision": null,
+            "graph_files_rebuilt": 304,
+            "reused_documents": 4253,
+            "embeddings_enabled": false,
+            "embedding_hits": 0,
+            "embedding_misses": 0,
+            "added_files": 1,
+            "modified_files": 1,
+            "deleted_files": 1,
+            "renamed_files": 1,
+            "unchanged_files": 308,
+            "duration_seconds": 9.172,
+            "documents": 4261,
+            "edges": 11767,
+            "peak_rss_mib": 244.05,
+            "wall_seconds": 9.6342
+          }
+        ],
+        "median_wall_seconds": 6.6249,
+        "median_peak_rss_mib": 243.92
+      },
+      "v1.3.0/incremental": {
+        "runs": [
+          {
+            "mode": "incremental",
+            "fallback_reason": null,
+            "source_revision": null,
+            "graph_files_rebuilt": 304,
+            "reused_documents": 4253,
+            "embeddings_enabled": false,
+            "embedding_hits": 0,
+            "embedding_misses": 0,
+            "added_files": 1,
+            "modified_files": 1,
+            "deleted_files": 1,
+            "renamed_files": 1,
+            "unchanged_files": 308,
+            "duration_seconds": 6.266,
+            "documents": 4261,
+            "edges": 11767,
+            "peak_rss_mib": 252.45,
+            "wall_seconds": 6.7099
+          },
+          {
+            "mode": "incremental",
+            "fallback_reason": null,
+            "source_revision": null,
+            "graph_files_rebuilt": 304,
+            "reused_documents": 4253,
+            "embeddings_enabled": false,
+            "embedding_hits": 0,
+            "embedding_misses": 0,
+            "added_files": 1,
+            "modified_files": 1,
+            "deleted_files": 1,
+            "renamed_files": 1,
+            "unchanged_files": 308,
+            "duration_seconds": 6.282,
+            "documents": 4261,
+            "edges": 11767,
+            "peak_rss_mib": 252.57,
+            "wall_seconds": 6.7143
+          },
+          {
+            "mode": "incremental",
+            "fallback_reason": null,
+            "source_revision": null,
+            "graph_files_rebuilt": 304,
+            "reused_documents": 4253,
+            "embeddings_enabled": false,
+            "embedding_hits": 0,
+            "embedding_misses": 0,
+            "added_files": 1,
+            "modified_files": 1,
+            "deleted_files": 1,
+            "renamed_files": 1,
+            "unchanged_files": 308,
+            "duration_seconds": 9.891,
+            "documents": 4261,
+            "edges": 11767,
+            "peak_rss_mib": 252.77,
+            "wall_seconds": 10.5667
+          }
+        ],
+        "median_wall_seconds": 6.7143,
+        "median_peak_rss_mib": 252.57
+      }
+    },
+    "profiles": {
+      "current/full": [
+        {
+          "function": "encoder.py:_iterencode_list",
+          "calls": 1384005,
+          "self_s": 0.6962,
+          "cumulative_s": 2.1101
+        },
+        {
+          "function": "encoder.py:_iterencode_dict",
+          "calls": 3721173,
+          "self_s": 1.9012,
+          "cumulative_s": 2.8784
+        },
+        {
+          "function": "encoder.py:_iterencode",
+          "calls": 1461927,
+          "self_s": 0.5582,
+          "cumulative_s": 3.7053
+        },
+        {
+          "function": "pathlib.py:read_bytes",
+          "calls": 311,
+          "self_s": 0.0031,
+          "cumulative_s": 0.1859
+        },
+        {
+          "function": "code_document.py:build_documents",
+          "calls": 311,
+          "self_s": 0.0229,
+          "cumulative_s": 0.1296
+        },
+        {
+          "function": "impact_facts.py:file_facts",
+          "calls": 311,
+          "self_s": 0.1086,
+          "cumulative_s": 6.0998
+        },
+        {
+          "function": "index_repository.py:parse_source",
+          "calls": 311,
+          "self_s": 0.0062,
+          "cumulative_s": 2.6862
+        },
+        {
+          "function": "index_repository.py:write_artifact",
+          "calls": 8,
+          "self_s": 0.0185,
+          "cumulative_s": 4.4337
+        },
+        {
+          "function": "module_graph.py:parse_module",
+          "calls": 311,
+          "self_s": 0.0019,
+          "cumulative_s": 0.9328
+        },
+        {
+          "function": "module_graph.py:build",
+          "calls": 1,
+          "self_s": 0.0164,
+          "cumulative_s": 9.161
+        },
+        {
+          "function": "~:<built-in method _hashlib.openssl_sha256>",
+          "calls": 9144,
+          "self_s": 0.0753,
+          "cumulative_s": 0.0753
+        }
+      ],
+      "v1.3.0/full": [
+        {
+          "function": "__init__.py:dump",
+          "calls": 8,
+          "self_s": 0.9004,
+          "cumulative_s": 5.4745
+        },
+        {
+          "function": "encoder.py:_iterencode_list",
+          "calls": 1384005,
+          "self_s": 0.6963,
+          "cumulative_s": 2.0914
+        },
+        {
+          "function": "encoder.py:_iterencode_dict",
+          "calls": 3721173,
+          "self_s": 1.9127,
+          "cumulative_s": 2.8975
+        },
+        {
+          "function": "encoder.py:_iterencode",
+          "calls": 1461927,
+          "self_s": 0.5922,
+          "cumulative_s": 3.7556
+        },
+        {
+          "function": "pathlib.py:read_bytes",
+          "calls": 311,
+          "self_s": 0.0047,
+          "cumulative_s": 7.3561
+        },
+        {
+          "function": "code_document.py:build_documents",
+          "calls": 311,
+          "self_s": 0.0165,
+          "cumulative_s": 0.0984
+        },
+        {
+          "function": "impact_facts.py:file_facts",
+          "calls": 311,
+          "self_s": 0.0527,
+          "cumulative_s": 10.1975
+        },
+        {
+          "function": "index_repository.py:parse_source",
+          "calls": 311,
+          "self_s": 0.0078,
+          "cumulative_s": 2.9322
+        },
+        {
+          "function": "module_graph.py:parse_module",
+          "calls": 311,
+          "self_s": 0.002,
+          "cumulative_s": 1.1196
+        },
+        {
+          "function": "module_graph.py:build",
+          "calls": 1,
+          "self_s": 0.0146,
+          "cumulative_s": 12.1077
+        },
+        {
+          "function": "~:<built-in method _hashlib.openssl_sha256>",
+          "calls": 9144,
+          "self_s": 0.0725,
+          "cumulative_s": 0.0725
+        }
+      ],
+      "current/incremental": [
+        {
+          "function": "encoder.py:_iterencode_list",
+          "calls": 2239416,
+          "self_s": 1.1812,
+          "cumulative_s": 3.4454
+        },
+        {
+          "function": "encoder.py:_iterencode_dict",
+          "calls": 7387982,
+          "self_s": 3.6618,
+          "cumulative_s": 5.4513
+        },
+        {
+          "function": "encoder.py:_iterencode",
+          "calls": 2391452,
+          "self_s": 0.9734,
+          "cumulative_s": 6.7223
+        },
+        {
+          "function": "pathlib.py:read_bytes",
+          "calls": 612,
+          "self_s": 0.0035,
+          "cumulative_s": 0.2009
+        },
+        {
+          "function": "pathlib.py:read_text",
+          "calls": 5,
+          "self_s": 0.0001,
+          "cumulative_s": 0.6901
+        },
+        {
+          "function": "code_document.py:build_documents",
+          "calls": 3,
+          "self_s": 0.0001,
+          "cumulative_s": 0.0003
+        },
+        {
+          "function": "impact_facts.py:file_facts",
+          "calls": 3,
+          "self_s": 0.0002,
+          "cumulative_s": 0.004
+        },
+        {
+          "function": "impact_facts.py:change_records",
+          "calls": 1,
+          "self_s": 0.0365,
+          "cumulative_s": 0.1136
+        },
+        {
+          "function": "index_repository.py:affected_files",
+          "calls": 1,
+          "self_s": 0.0108,
+          "cumulative_s": 0.0721
+        },
+        {
+          "function": "index_repository.py:parse_source",
+          "calls": 304,
+          "self_s": 0.0041,
+          "cumulative_s": 2.0255
+        },
+        {
+          "function": "index_repository.py:load_baseline",
+          "calls": 1,
+          "self_s": 0.0071,
+          "cumulative_s": 0.7444
+        },
+        {
+          "function": "index_repository.py:write_artifact",
+          "calls": 8,
+          "self_s": 0.0263,
+          "cumulative_s": 7.9059
+        },
+        {
+          "function": "module_graph.py:parse_module",
+          "calls": 304,
+          "self_s": 0.0022,
+          "cumulative_s": 0.9258
+        },
+        {
+          "function": "module_graph.py:build",
+          "calls": 1,
+          "self_s": 0.0138,
+          "cumulative_s": 8.7785
+        },
+        {
+          "function": "~:<built-in method _hashlib.openssl_sha256>",
+          "calls": 330,
+          "self_s": 0.0052,
+          "cumulative_s": 0.0052
+        }
+      ],
+      "v1.3.0/incremental": [
+        {
+          "function": "__init__.py:dump",
+          "calls": 8,
+          "self_s": 1.6272,
+          "cumulative_s": 10.4167
+        },
+        {
+          "function": "encoder.py:_iterencode_list",
+          "calls": 2239416,
+          "self_s": 1.2352,
+          "cumulative_s": 3.6902
+        },
+        {
+          "function": "encoder.py:_iterencode_dict",
+          "calls": 7387982,
+          "self_s": 3.9035,
+          "cumulative_s": 5.8083
+        },
+        {
+          "function": "encoder.py:_iterencode",
+          "calls": 2391452,
+          "self_s": 1.0498,
+          "cumulative_s": 7.1674
+        },
+        {
+          "function": "pathlib.py:read_bytes",
+          "calls": 612,
+          "self_s": 0.0052,
+          "cumulative_s": 0.2487
+        },
+        {
+          "function": "pathlib.py:read_text",
+          "calls": 6,
+          "self_s": 0.0001,
+          "cumulative_s": 0.1206
+        },
+        {
+          "function": "code_document.py:build_documents",
+          "calls": 3,
+          "self_s": 0.0001,
+          "cumulative_s": 0.0003
+        },
+        {
+          "function": "impact_facts.py:file_facts",
+          "calls": 3,
+          "self_s": 0.0002,
+          "cumulative_s": 0.0066
+        },
+        {
+          "function": "impact_facts.py:change_records",
+          "calls": 1,
+          "self_s": 0.0534,
+          "cumulative_s": 0.1588
+        },
+        {
+          "function": "index_repository.py:affected_files",
+          "calls": 1,
+          "self_s": 0.013,
+          "cumulative_s": 0.0894
+        },
+        {
+          "function": "index_repository.py:parse_source",
+          "calls": 304,
+          "self_s": 0.0058,
+          "cumulative_s": 2.4733
+        },
+        {
+          "function": "index_repository.py:load_baseline",
+          "calls": 1,
+          "self_s": 0.0215,
+          "cumulative_s": 0.2259
+        },
+        {
+          "function": "module_graph.py:parse_module",
+          "calls": 304,
+          "self_s": 0.0028,
+          "cumulative_s": 1.1674
+        },
+        {
+          "function": "module_graph.py:build",
+          "calls": 1,
+          "self_s": 0.0172,
+          "cumulative_s": 13.1218
+        },
+        {
+          "function": "~:<built-in method _hashlib.openssl_sha256>",
+          "calls": 330,
+          "self_s": 0.0062,
+          "cumulative_s": 0.0062
+        }
+      ]
+    }
+  }
+]

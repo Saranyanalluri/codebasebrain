@@ -1,0 +1,120 @@
+{
+  "split": "heldout",
+  "repositories": {
+    "flask": {
+      "lexical": {
+        "documents": 170,
+        "load_ms": 53.002,
+        "peak_rss_mib": 45.54,
+        "embedding_cache_reused": null,
+        "first_query_ms": {
+          "bm25": 26.243,
+          "symbol_aware": 4.426,
+          "light_rerank": 3.625
+        }
+      },
+      "semantic": {
+        "documents": 170,
+        "load_ms": 20676.569,
+        "peak_rss_mib": 511.44,
+        "embedding_cache_reused": 170,
+        "first_query_ms": {
+          "semantic": 180.176,
+          "hybrid_rrf": 15.298
+        }
+      }
+    },
+    "requests": {
+      "lexical": {
+        "documents": 164,
+        "load_ms": 37.75,
+        "peak_rss_mib": 43.05,
+        "embedding_cache_reused": null,
+        "first_query_ms": {
+          "bm25": 1.861,
+          "symbol_aware": 2.542,
+          "light_rerank": 4.385
+        }
+      },
+      "semantic": {
+        "documents": 164,
+        "load_ms": 15366.058,
+        "peak_rss_mib": 508.16,
+        "embedding_cache_reused": 164,
+        "first_query_ms": {
+          "semantic": 29.78,
+          "hybrid_rrf": 11.253
+        }
+      }
+    },
+    "jinja": {
+      "lexical": {
+        "documents": 251,
+        "load_ms": 42.182,
+        "peak_rss_mib": 42.79,
+        "embedding_cache_reused": null,
+        "first_query_ms": {
+          "bm25": 2.512,
+          "symbol_aware": 3.089,
+          "light_rerank": 2.371
+        }
+      },
+      "semantic": {
+        "documents": 251,
+        "load_ms": 14242.667,
+        "peak_rss_mib": 509.66,
+        "embedding_cache_reused": 251,
+        "first_query_ms": {
+          "semantic": 43.375,
+          "hybrid_rrf": 13.21
+        }
+      }
+    },
+    "fastapi": {
+      "lexical": {
+        "documents": 224,
+        "load_ms": 104.526,
+        "peak_rss_mib": 48.48,
+        "embedding_cache_reused": null,
+        "first_query_ms": {
+          "bm25": 2.918,
+          "symbol_aware": 2.144,
+          "light_rerank": 2.225
+        }
+      },
+      "semantic": {
+        "documents": 224,
+        "load_ms": 14926.563,
+        "peak_rss_mib": 514.63,
+        "embedding_cache_reused": 224,
+        "first_query_ms": {
+          "semantic": 34.16,
+          "hybrid_rrf": 11.919
+        }
+      }
+    },
+    "gnm": {
+      "lexical": {
+        "documents": 123,
+        "load_ms": 33.152,
+        "peak_rss_mib": 44.27,
+        "embedding_cache_reused": null,
+        "first_query_ms": {
+          "bm25": 2.511,
+          "symbol_aware": 2.231,
+          "light_rerank": 1.88
+        }
+      },
+      "semantic": {
+        "documents": 123,
+        "load_ms": 15961.309,
+        "peak_rss_mib": 510.8,
+        "embedding_cache_reused": 123,
+        "first_query_ms": {
+          "semantic": 51.2,
+          "hybrid_rrf": 17.91
+        }
+      }
+    }
+  }
+}

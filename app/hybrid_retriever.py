@@ -3,6 +3,7 @@ import re
 from pathlib import Path
 
 from app.bm25_retriever import BM25Retriever
+from app.evidence import DIRECT_RELATION
 from app.graph_retriever import GraphRetriever
 from app.query_expander import expand_query
 from app.identifier_matcher import extract_identifiers, identifier_match_score
@@ -197,6 +198,37 @@ class HybridRetriever:
 
         return 0.0
 
+    def _rerank_first_page(self, query, ranked):
+        page = ranked[:5]
+        documents = [self.document_by_id[item["result"].document_id] for item in page]
+        relation = DIRECT_RELATION.fullmatch(query.strip().rstrip("?."))
+        subject = relation[1].casefold() if relation else None
+        explicit = {name.casefold() for name in extract_identifiers(query)}
+        matching = [index for index, doc in enumerate(documents)
+                    if subject and doc.get("module_qualified_name", "").casefold() == subject]
+        preferred = matching[0] if len(matching) == 1 else None
+        family = set()
+        if not explicit and not relation:
+            for index, (item, doc) in enumerate(zip(page, documents, strict=True)):
+                if doc["type"] != "method" or not {"bm25", "graph"} <= item["sources"]:
+                    continue
+                owner = doc["qualified_name"].rpartition(".")[0]
+                for other_index in range(index):
+                    other, candidate = page[other_index], documents[other_index]
+                    if (candidate["file"] == doc["file"] and candidate["type"] == "method"
+                            and candidate["qualified_name"].rpartition(".")[0] == owner
+                            and {"bm25", "graph"} <= other["sources"]
+                            and item["name_match_score"] == other["name_match_score"]
+                            and (doc["name"].endswith("_" + candidate["name"])
+                                 or candidate["name"].endswith("_" + doc["name"]))):
+                        family.update((index, other_index))
+        for index, item in enumerate(page):
+            adjustment = 0.004 - 0.008 / item["evidence"]["bm25"]["rank"] if index in family else 0.0
+            item["rerank_score"] = item["final_score"] + adjustment
+            item["evidence"]["rerank"] = {"explicit_source": index == preferred, "related_methods": index in family}
+        return sorted(page, key=lambda item: (item["evidence"]["rerank"]["explicit_source"],
+                                             item["rerank_score"]), reverse=True)
+
 
     # ======================================================
     # Search
@@ -208,7 +240,8 @@ class HybridRetriever:
         top_k=5,
         candidate_k=10,
         rrf_k=60,
-        identifier_weight=0.02
+        identifier_weight=0.02,
+        rerank=True,
     ):
         if self.bm25 is None:
             return []
@@ -576,6 +609,9 @@ class HybridRetriever:
             reverse=True
         )
 
+        if rerank and self.graph.module_aware and self.semantic is None:
+            ranked[:5] = self._rerank_first_page(query, ranked)
+
 
         # --------------------------------------------------
         # 12. Build final results
@@ -615,7 +651,7 @@ class HybridRetriever:
                     item["final_score"],
 
                 "rerank_score":
-                    None,
+                    item.get("rerank_score"),
 
                 "sources":
                     sorted(
