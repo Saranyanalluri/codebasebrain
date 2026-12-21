@@ -186,6 +186,47 @@ class RetrievedSymbol(BaseModel):
     explanation: list[str]
 
 
+class DependencyEvidence(BaseModel):
+    relation: Literal["CALLS", "IMPORTS", "INHERITS", "INHERITS_METHOD"]
+    source: str
+    target: str
+    source_id: str
+    target_id: str
+    file: str
+    line: int
+    resolution: str | None
+
+
+class EvidenceClaim(BaseModel):
+    question: str
+    kind: Literal["source", "definition", "dependency"]
+    text: str
+    citations: list[Citation]
+    relationship: DependencyEvidence | None
+
+
+class UnsupportedClaim(BaseModel):
+    question: str
+    reason: Literal["ambiguous_or_unknown_symbol", "unsupported_question", "insufficient_source_evidence",
+                    "dependency_unverified", "clause_limit"]
+
+
+class CitationCheckRequest(StrictModel):
+    index_job_id: UUID
+    citations: list[Citation] = Field(min_length=1, max_length=20)
+
+
+class CitationCheck(BaseModel):
+    document_id: int
+    status: Literal["valid", "stale_snapshot", "document_not_found", "file_mismatch", "symbol_mismatch",
+                    "citation_range", "excerpt_mismatch"]
+
+
+class CitationCheckResponse(BaseModel):
+    active_index_job_id: UUID
+    checks: list[CitationCheck]
+
+
 class QueryResponse(BaseModel):
     repository_id: UUID
     index_job_id: UUID
@@ -195,6 +236,9 @@ class QueryResponse(BaseModel):
     primary_citation_document_id: int | None = None
     citations: list[Citation]
     results: list[RetrievedSymbol]
+    evidence_status: Literal["answered", "partial", "abstained"]
+    claims: list[EvidenceClaim]
+    unsupported: list[UnsupportedClaim]
 
 
 class QueryHistoryRecord(BaseModel):

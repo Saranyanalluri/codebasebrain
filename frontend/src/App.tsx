@@ -34,6 +34,13 @@ import type {
 type Tab = "ask" | "explore" | "impact" | "jobs" | "saved";
 
 const ACTIVE_STATUSES = new Set(["queued", "running", "cancelling"]);
+const evidenceReasons = {
+  ambiguous_or_unknown_symbol: "The target is missing or ambiguous. Specify its module and symbol name.",
+  unsupported_question: "This question falls outside the supported source and direct dependency checks.",
+  insufficient_source_evidence: "The index did not contain enough source evidence for this part.",
+  dependency_unverified: "The static graph does not verify this relationship. Runtime behavior may differ.",
+  clause_limit: "Only the first five parts were checked.",
+};
 
 export default function App() {
   return <AuthGate>{(user, signOut) => <Dashboard user={user} signOut={signOut} />}</AuthGate>;
@@ -594,9 +601,10 @@ function Dashboard({ user, signOut }: { user: SignedInUser | null; signOut: () =
                         <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 space-y-4">
                           <div className="flex flex-wrap items-center justify-between gap-3">
                             <h3 className="text-sm font-semibold text-indigo-300 flex items-center gap-2">
-                              <BookOpen className="h-4 w-4" /> Grounded Answer
+                              <BookOpen className="h-4 w-4" /> {queryResult.evidence_status === "answered" ? "Grounded Answer"
+                                : queryResult.evidence_status === "partial" ? "Partial answer" : "Evidence unavailable"}
                             </h3>
-                            <div className="flex items-center gap-2">
+                            {queryResult.evidence_status !== "abstained" && <div className="flex items-center gap-2">
                               <input
                                 type="text"
                                 placeholder="Optional note title..."
@@ -612,15 +620,40 @@ function Dashboard({ user, signOut }: { user: SignedInUser | null; signOut: () =
                                 <Bookmark className="h-3.5 w-3.5" />
                                 {saving ? "Saving..." : "Save Answer"}
                               </button>
-                            </div>
+                            </div>}
                           </div>
                           {savedNotice && <p className="text-xs text-emerald-400">{savedNotice}</p>}
-                          <div className="text-sm text-slate-200 whitespace-pre-wrap leading-relaxed">
-                            {queryResult.answer}
-                          </div>
+                          {queryResult.claims.length > 0 && (
+                            <ol className="space-y-3 text-sm text-slate-200">
+                              {queryResult.claims.map((claim, index) => (
+                                <li key={index} className="space-y-1 border-l border-indigo-700/60 pl-3">
+                                  <p className="text-xs text-indigo-300">{claim.kind === "dependency" ? "Static graph evidence" : "Indexed source evidence"}</p>
+                                  <p className="break-words font-mono">{claim.text}</p>
+                                  {claim.relationship && (
+                                    <p className="text-xs text-slate-400">{claim.relationship.file}:{claim.relationship.line}</p>
+                                  )}
+                                  {claim.citations.map((citation) => (
+                                    <details key={`${citation.document_id}-${citation.line}`} className="text-xs text-slate-400">
+                                      <summary className="cursor-pointer">
+                                        {citation.module_qualified_name || citation.qualified_name} · {citation.file}:{citation.line}-{citation.end_line}
+                                      </summary>
+                                      <pre className="mt-1 overflow-x-auto text-slate-300"><code>{citation.excerpt}</code></pre>
+                                    </details>
+                                  ))}
+                                </li>
+                              ))}
+                            </ol>
+                          )}
+                          {queryResult.unsupported.length > 0 && (
+                            <ul className="space-y-2 text-sm text-amber-200">
+                              {queryResult.unsupported.map((item, index) => (
+                                <li key={index}><span className="font-medium">{item.question}</span> · {evidenceReasons[item.reason]}</li>
+                              ))}
+                            </ul>
+                          )}
                         </div>
 
-                        <div className="space-y-3">
+                        {queryResult.citations.length > 0 && <div className="space-y-3">
                           <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                             Citations ({queryResult.citations.length})
                           </h4>
@@ -648,6 +681,7 @@ function Dashboard({ user, signOut }: { user: SignedInUser | null; signOut: () =
                                     <span className="text-xs text-slate-400">
                                       {cit.file}:{cit.line}-{cit.end_line}
                                     </span>
+                                    <span className="text-xs text-emerald-300">Snapshot checked</span>
                                   </div>
                                   <button
                                     onClick={() => void inspectSymbol(cit.document_id, cit.symbol_id, queryResult.index_job_id)}
@@ -662,7 +696,7 @@ function Dashboard({ user, signOut }: { user: SignedInUser | null; signOut: () =
                               </div>
                             );
                           })}
-                        </div>
+                        </div>}
                       </div>
                     )}
                   </div>

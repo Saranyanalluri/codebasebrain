@@ -25,6 +25,8 @@ test("authenticated repository indexing, cited answer, graph, and saved history"
   await page.getByRole("button", { name: "Ask", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Grounded Answer" })).toBeVisible();
   await expect(page.getByText("Primary Citation")).toBeVisible();
+  await expect(page.getByText("Snapshot checked")).toBeVisible();
+  await expect(page.getByText("Indexed source evidence")).toBeVisible();
   await expect(page.getByText("calculations.py:5-6", { exact: true })).toBeVisible();
   if (screenshots) {
     await page.screenshot({ path: join(screenshots, "cited-answer.png"), fullPage: true });
@@ -68,4 +70,15 @@ test("authenticated repository indexing, cited answer, graph, and saved history"
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByText("Browser fixture", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Ask & Citations" }).click();
+  const question = page.getByPlaceholder("Ask a question about this codebase...");
+  await question.fill("Does calculations.process call calculations.calculate? Does calculations.calculate call calculations.process?");
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Partial answer" })).toBeVisible();
+  await expect(page.getByText("Static graph evidence")).toBeVisible();
+  await expect(page.getByText(/static graph does not verify/)).toBeVisible();
+  await question.fill("How does this repository predict tomorrow's weather?");
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Evidence unavailable" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save Answer" })).toHaveCount(0);
 });

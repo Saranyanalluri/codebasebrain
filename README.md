@@ -1,4 +1,4 @@
-# CodebaseBrain v1.2.0
+# CodebaseBrain v1.3.0
 
 CodebaseBrain helps developers understand an unfamiliar Python repository. It indexes definitions, imports, and statically resolved calls so you can ask how a feature works, inspect its dependencies, and check an answer against cited source lines. The bundled Flask index works immediately from the CLI.
 
@@ -7,6 +7,7 @@ CodebaseBrain helps developers understand an unfamiliar Python repository. It in
 - Register local Python directories or ingest public GitHub repositories. Track, cancel, and retry indexing jobs.
 - Update indexes incrementally and inspect file changes, reused documents and embeddings, and elapsed time.
 - Trace code change impact through static dependency paths and identify potentially affected endpoints and tests.
+- Verify answers claim by claim against indexed Python source or static graph edges. The app shows supported parts and explains when evidence is insufficient.
 - Ask questions with source citations, search symbols, and inspect call and import relationships.
 - View query history and save answers with their citations.
 - Use optional account registration and repository ownership. Run the API with local deterministic answers or enable local MiniLM retrieval in the CLI.
@@ -53,7 +54,7 @@ python -m pip install -r requirements-semantic.txt
 python -m app.main --query "How does Flask register URL rules?"
 ```
 
-Omit `--query` for an interactive prompt. Answers use local repository evidence by default. An optional positional provider name enables model-generated answers.
+Omit `--query` for an interactive prompt. The default CLI uses the same local evidence verification as the API. An optional positional provider name enables model-generated prose with a separate provider-mode label.
 
 | Provider | Setup |
 | --- | --- |
@@ -181,7 +182,8 @@ For GitHub ingestion, use `source = @{ kind = 'github'; url = 'https://github.co
 | `POST /repositories/{id}/jobs` | Start indexing and return `202` with a job location. Optional body `{"mode":"full"}` forces a rebuild. An omitted body or `{"mode":"incremental"}` uses a compatible baseline when available. |
 | `GET /repositories/{id}/jobs`, `GET /jobs/{id}` | List jobs or inspect progress, status, failure details, and successful job statistics |
 | `POST /jobs/{id}/cancel` | Request cancellation and return `202` |
-| `POST /repositories/{id}/query` | Get a deterministic answer, source citations, and ranked retrieval evidence (records query history) |
+| `POST /repositories/{id}/query` | Get claim-level source or graph evidence, an answer status, and explanations for unsupported parts (records query history) |
+| `POST /repositories/{id}/citations/verify` | Check citation documents, files, symbols, line ranges, and excerpts against an `index_job_id` |
 | `GET /repositories/{id}/queries`, `GET /queries/{query_id}`, `DELETE /queries/{query_id}` | List, inspect, or delete persisted query history |
 | `POST /repositories/{id}/saved-answers` | Save an answer with normalized citation metadata and return `201` |
 | `GET /repositories/{id}/saved-answers`, `GET /saved-answers/{answer_id}`, `DELETE /saved-answers/{answer_id}` | List, inspect, or delete saved answers |
@@ -191,7 +193,7 @@ For GitHub ingestion, use `source = @{ kind = 'github'; url = 'https://github.co
 | `GET /repositories/{id}/impact/changes` | List added, modified, renamed, and deleted symbols in the latest index comparison |
 | `GET /repositories/{id}/impact` | Analyze reverse dependencies for exactly one `symbol_id` or `change_id` |
 
-List and graph routes accept `offset` and `limit`. Requests that fail return an `error` object containing `code`, `message`, and validation `details`. Failed indexing jobs keep their error details in the job record. Progress reports completed stages. A failed or cancelled rebuild leaves the last published index queryable. The source route accepts the query response's `index_job_id` to detect stale citations after a rebuild. The `primary_citation_document_id` identifies the cited control-flow source when the answer generator selects one. The remaining citations are retrieved evidence.
+List and graph routes accept `offset` and `limit`. Requests that fail return an `error` object containing `code`, `message`, and validation `details`. Failed indexing jobs keep their error details in the job record. A failed or cancelled rebuild leaves the last published index queryable. Pass the query's `index_job_id` to the source route to detect stale citations. The `primary_citation_document_id` identifies the first cited source. Ranked retrieval results are candidates. Supported claims carry their own evidence.
 
 Use **Update index** on an indexed repository and **Full rebuild** in its **Jobs** tab. GitHub jobs record the cloned commit and consult Git rename detection for added/deleted paths when the previous commit is available. Local directories use exact content matches for unambiguous renames. A rename with edited content may appear as an addition and deletion when Git cannot identify it. Both paths produce the same active index. The standard deployment uses lexical retrieval. For optional offline embedding generation on a host-run API, install the semantic requirements, cache the pinned MiniLM model, and set `CODEBASEBRAIN_INDEX_EMBEDDINGS=true`. Allow more indexing time with `CODEBASEBRAIN_JOB_TIMEOUT` for large local models or sources.
 
@@ -278,7 +280,7 @@ For host development, use Python 3.12 and Node.js 22. Run `python3.12 -m venv .v
 
 ## Verification
 
-The v1.2.0 local verification passed 52 backend tests, including six live MySQL tests, the frontend production build, and four Playwright tests against the isolated authenticated API. See [the development log](DEVELOPMENT_LOG.md) and [hosted CI](https://github.com/Saranyanalluri/codebasebrain/actions) for verification.
+The v1.3.0 local verification passed 58 backend tests, including live MySQL, the frontend production build, four Playwright tests, and the live API smoke test. See [the development log](DEVELOPMENT_LOG.md) and [hosted CI](https://github.com/Saranyanalluri/codebasebrain/actions) for verification.
 
 | Benchmark | Legacy or bundled | Module-aware rebuild |
 | --- | ---: | ---: |
@@ -286,7 +288,7 @@ The v1.2.0 local verification passed 52 backend tests, including six live MySQL 
 | Flask hybrid mean reciprocal rank | 0.667 | 0.650 |
 | Flask, Click, and Jinja lexical Recall@5 | 9/9 | 9/9 |
 | Three-repository lexical mean reciprocal rank | 0.889 | 0.833 |
-| Citation-and-fact answer checks | 8/9 | 8/9 |
+| Citation-and-fact answer checks after the Phase 9 named-lookup fix | 9/9 | 9/9 |
 
 ### Public repository ingestion
 
@@ -373,11 +375,41 @@ These measurements cover three reviewed caller sets. They do not estimate accura
 python -m tests.benchmark_impact --flask data/repositories/flask/src/flask --requests .local/phase8-requests/src/requests --gnm .local/phase7-gnm
 ```
 
+### Evidence verification and abstention
+
+The browser captures below use the same local Jinja 3.1.6 source index. The first shows the verified named-template answer and a line-level citation. The second shows an abstention when the static graph cannot verify a proposed call to `Template.render`.
+
+![CodebaseBrain verifying Jinja's named-template lookup with evidence for each source claim](docs/screenshots/evidence-verified-answer.png)
+
+![CodebaseBrain abstaining from an unsupported Jinja dependency claim and explaining why](docs/screenshots/evidence-abstention.png)
+
+The API and default CLI derive claims from Python definitions, source statements, or direct static calls, imports, and inheritance edges. Each source claim carries the matching excerpt and line range. Graph evidence includes the source and target identities and where the edge was indexed. A citation check establishes that the file, symbol, range, and excerpt match the active snapshot. The claim verifier separately checks what the source or graph supports. Static evidence cannot establish runtime behavior or prove that an absent edge never occurs.
+
+Ask a specific question such as `What does requests.api.get return?` or `Does calculations.process call calculations.calculate?`. Qualify names that are ambiguous. Use separate questions or clauses to get a partial answer when some evidence is missing. The result's `evidence_status` is `answered`, `partial`, or `abstained`. The frontend shows each supported claim and the reason for any unsupported part. To validate existing citations, send the recorded `index_job_id` and the `citations` array to the verification endpoint. Saving citations requires the active snapshot ID. Previously saved answers remain available as historical notes.
+
+The local evaluation used six manually reviewed questions each for Flask `d318b683`, Requests `76dfda3`, Jinja 3.1.6, and GNM `90ba15b`. It covered answerable, unanswerable, ambiguous, misleading, out-of-scope, and partial requests. Claim precision was checked against predefined source facts and dependency relationships. Citation validity was checked against the indexed text separately. Latency covers retrieval and verification on loaded indexes, with three repetitions per question. It excludes indexing and HTTP.
+
+| Metric | Observed result |
+| --- | ---: |
+| Supported-claim precision | 16 / 16 |
+| Citation validity | 24 / 24 |
+| False acceptance among unsupported parts | 0 / 20 |
+| Correct full abstentions | 16 / 16 |
+| Correct answer status | 24 / 24 |
+| Answerable parts covered | 8 / 8 |
+| Median and p95 latency | 2.75 ms and 31.13 ms |
+
+These results describe the 24 reviewed questions. The verifier has limited natural-language coverage and abstains on unsupported intents, ambiguous symbols, and unverified graph relationships. The earlier Jinja answer left the single-name and multi-name loaders tied. The verifier now prefers a documented lookup-by-name contract for this intent and returns evidence from `Environment.get_template`. The original answer benchmark improved from 8/9 to 9/9 in both index formats, with the same retrieval ranks.
+
+```sh
+python -m tests.benchmark_evidence --flask data/repositories/flask/src/flask --requests .local/phase8-requests/src/requests --jinja PATH_TO_JINJA_SOURCE --gnm .local/phase7-gnm
+```
+
 ## Current limits
 
 Module-aware analysis follows statically identifiable absolute and relative imports within the indexed tree, including common aliases and re-exports. Import edges record syntax even when an import is conditional. Call edges carry the kind of evidence used to resolve them. Calls through unknown objects, competing receiver overrides, and ambiguous bindings stay unresolved. The graph cannot establish runtime behavior involving monkey-patching, custom import hooks, or dependencies outside the indexed tree. See [STATE.md](STATE.md) and [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md) for measured results and open work.
 
-The rebuilt index has lower mean reciprocal rank on the documented benchmark, and both versions missed the Jinja named-template answer check. The Compose deployment is designed for loopback use. Browser sessions stay in memory, and registration is available to clients that can reach the authenticated service. A source can be registered once per deployment.
+The rebuilt index has lower mean reciprocal rank on the documented benchmark. The Compose deployment is designed for loopback use. Browser sessions stay in memory, and registration is available to clients that can reach the authenticated service. A source can be registered once per deployment.
 
 ## Roadmap
 

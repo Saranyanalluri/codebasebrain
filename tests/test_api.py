@@ -137,6 +137,51 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(client.get(f"{API}/jobs/{job}").status_code, 404)
             self.assertTrue((self.local_root / "example/calculations.py").is_file())
 
+    def test_citation_verification_rejects_fabricated_evidence_and_stale_snapshots(self):
+        with self.client() as client:
+            repo = self.register(client)
+            base = f"{API}/repositories/{repo}"
+            job = self.start(client, repo)
+            self.wait_for_job(client, job)
+            q = client.post(f"{base}/query", json={"question": "What does calculations.process return?"}).json()
+            verified = q["claims"][0]["citations"][0]
+            self.assertEqual((verified["line"], verified["end_line"]), (7, 7))
+            self.assertEqual(verified["excerpt"].strip(), "return calculate(value)")
+            citations = [verified, {**verified, "file": "made_up.py"}, {**verified, "line": 100, "end_line": 100},
+                         {**verified, "qualified_name": "fake"}, {**verified, "excerpt": "    return False"},
+                         {**verified, "document_id": 900}]
+            check = client.post(f"{base}/citations/verify", json={"index_job_id": job, "citations": citations})
+            self.assertEqual(check.status_code, 200, check.text)
+            self.assertEqual([entry["status"] for entry in check.json()["checks"]],
+                             ["valid", "file_mismatch", "citation_range", "symbol_mismatch", "excerpt_mismatch", "document_not_found"])
+            save = {"question": q["question"], "answer": q["answer"], "index_job_id": job, "citations": [citations[4]]}
+            self.assertEqual(client.post(f"{base}/saved-answers", json=save).json()["error"]["code"], "invalid_citation")
+            self.assertEqual(client.post(f"{base}/saved-answers", json={**save, "citations": [verified]}).status_code, 201)
+            newer_job = self.start(client, repo)
+            self.wait_for_job(client, newer_job)
+            stale = client.post(f"{base}/citations/verify", json={"index_job_id": job, "citations": [verified]}).json()
+            self.assertEqual(stale["active_index_job_id"], newer_job)
+            self.assertEqual(stale["checks"][0]["status"], "stale_snapshot")
+            self.assertEqual(client.post(f"{base}/saved-answers", json=save).status_code, 409)
+
+    def test_verified_graph_claim_partial_and_abstention(self):
+        with self.client() as client:
+            repo = self.register(client)
+            url = f"{API}/repositories/{repo}/query"
+            self.wait_for_job(client, self.start(client, repo))
+            question = "Does calculations.process call calculations.calculate? Does calculations.calculate call calculations.process?"
+            result = client.post(url, json={"question": question}).json()
+            self.assertEqual(result["evidence_status"], "partial")
+            self.assertEqual(len(result["claims"]), 1)
+            claim = result["claims"][0]
+            self.assertEqual((claim["kind"], claim["relationship"]["relation"], claim["relationship"]["line"]),
+                             ("dependency", "CALLS", 7))
+            self.assertEqual(result["unsupported"][0]["reason"], "dependency_unverified")
+            refused = client.post(url, json={"question": "Does calculations.process always call calculations.calculate?"}).json()
+            self.assertEqual(refused["evidence_status"], "abstained")
+            self.assertEqual(refused["citations"], [])
+            self.assertEqual(refused["claims"], [])
+
     def test_validation_missing_repositories_and_origin_protection(self):
         cases = [
             {"kind": "local", "path": "../outside"},

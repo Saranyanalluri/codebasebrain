@@ -109,6 +109,20 @@ export interface QueryResponse {
   primary_citation_document_id: number | null;
   citations: Citation[];
   results: RetrievedSymbol[];
+  evidence_status: "answered" | "partial" | "abstained";
+  claims: Array<{
+    question: string;
+    kind: "source" | "definition" | "dependency";
+    text: string;
+    citations: Citation[];
+    relationship: { relation: string; source: string; target: string; source_id: string; target_id: string;
+                    file: string; line: number; resolution: string | null } | null;
+  }>;
+  unsupported: Array<{
+    question: string;
+    reason: "ambiguous_or_unknown_symbol" | "unsupported_question" | "insufficient_source_evidence" |
+            "dependency_unverified" | "clause_limit";
+  }>;
   query_id?: string | null;
 }
 

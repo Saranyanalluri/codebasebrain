@@ -1,5 +1,11 @@
 # Project state
 
+## v1.3.0 release — Phase 9 evidence verification and abstention
+
+Implemented and verified locally on `feature/evidence-verification`. The API and default CLI derive structured claims from indexed Python statements and direct static graph edges. Each source citation is checked against its snapshot, file, symbol, range, and excerpt. The UI shows supported claims, their evidence, and explanations for partial answers and abstentions. The citation-check endpoint reports stale and fabricated references, and saving a citation requires the current snapshot. Existing saved answers remain historical. No database migration or LLM is required.
+
+All 58 backend tests, including live MySQL, and all four Playwright tests passed. The production frontend build, live API smoke test, Python compilation, and `git diff --check` passed. The 24-question Flask, Requests, Jinja, and GNM evaluation found 16/16 supported claims, 24/24 valid citations, 0/20 false acceptances, 16/16 correct abstentions, and 8/8 answerable parts covered, with 2.75 ms median and 31.13 ms p95. The named-template fix raised the original Flask/Click/Jinja answer check to 9/9 in both index formats. Retrieval ranks were unchanged. See the [verification methodology, limits, and browser captures](README.md#evidence-verification-and-abstention). Hosted verification is recorded in [GitHub Actions](https://github.com/Saranyanalluri/codebasebrain/actions).
+
 ## v1.2.0 release — Phase 8 code change impact analysis
 
 Implemented and verified locally on `feature/code-change-impact`. **Impact Analysis** can inspect a current symbol or the latest indexed change. It reports cycle-safe direct and transitive caller paths, reverse imports and inheritance, inferred containment and potential endpoint/test labels, and unresolved references. Historical graph evidence remains available for deleted or changed symbols. Index updates combine Git changed paths and rename hints with definition comparison, with snapshot fallback. The first index with impact evidence establishes the baseline. No database migration or model service is required.

@@ -311,6 +311,8 @@ class RepositoryService:
                 created_at=now(),
             )
             with self.lock:
+                if self._require_owned_repository(repo_id, owner_id).active_index_job_id != job_id:
+                    raise ApiProblem(409, "index_changed", "The index changed. Ask the question again to refresh evidence.")
                 self.catalog.record_query(history)
             return history.id, QueryResponse(
                 repository_id=repo_id,
@@ -319,6 +321,19 @@ class RepositoryService:
             )
         finally:
             self.query_slots.release()
+
+    def verify_citations(self, repo_id, request, owner_id):
+        with self.lock:
+            active, engine = self.active_index(repo_id, owner_id)
+            return {
+                "active_index_job_id": active,
+                "checks": [
+                    {"document_id": citation.document_id,
+                     "status": engine.verifier.validate(citation.model_dump()) if active == request.index_job_id
+                     else "stale_snapshot"}
+                    for citation in request.citations
+                ],
+            }
 
     def query_history(self, repo_id, offset, limit, owner_id: UUID | None = None):
         with self.lock:
@@ -341,7 +356,18 @@ class RepositoryService:
 
     def save_answer(self, repo_id: UUID, request: SavedAnswerCreate, owner_id: UUID | None = None) -> SavedAnswerRecord:
         with self.lock:
-            self._require_owned_repository(repo_id, owner_id)
+            repository = self._require_owned_repository(repo_id, owner_id)
+            if request.index_job_id is not None and request.index_job_id != repository.active_index_job_id:
+                raise ApiProblem(409, "index_changed", "The index changed. Refresh the evidence before saving.")
+            if request.citations or request.primary_citation_document_id is not None:
+                if request.index_job_id is None:
+                    raise ApiProblem(422, "citation_snapshot_required", "Citations require the active index snapshot ID.")
+                _, engine = self.active_index(repo_id, owner_id)
+                if any(engine.verifier.validate(citation.model_dump()) != "valid" for citation in request.citations):
+                    raise ApiProblem(422, "invalid_citation", "A citation does not match the active index snapshot.")
+                if (request.primary_citation_document_id is not None and
+                        request.primary_citation_document_id not in {cite.document_id for cite in request.citations}):
+                    raise ApiProblem(422, "invalid_citation", "The primary citation must be included in the citations.")
             timestamp = now()
             record = SavedAnswerRecord(
                 id=uuid4(),

@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response
 
 from app.api.errors import ApiProblem
 from app.api.schemas import (
-    Citation, ErrorResponse, GraphResponse, ImpactChanges, ImpactRelation, ImpactResponse,
+    Citation, CitationCheckRequest, CitationCheckResponse, ErrorResponse, GraphResponse, ImpactChanges, ImpactRelation, ImpactResponse,
     IndexRequest, JobRecord, Page, QueryHistoryRecord, QueryRequest,
     QueryResponse, RepositoryCreate, RepositoryRecord, SavedAnswerCreate, SavedAnswerRecord, Symbol,
     TokenResponse, UserLogin, UserRecord, UserRegister,
@@ -192,6 +192,11 @@ def source(
     if index_job_id is not None and active_job_id != index_job_id:
         raise ApiProblem(409, "index_changed", "The index changed. Run the query again to refresh citations.")
     return engine.citation(document_id)
+
+
+@router.post("/repositories/{repo_id}/citations/verify", response_model=CitationCheckResponse, tags=["Search"])
+def verify_citations(repo_id: UUID, payload: CitationCheckRequest, backend: Service, owner_id: OwnerId):
+    return backend.verify_citations(repo_id, payload, owner_id)
 
 
 @router.get("/repositories/{repo_id}/graph", response_model=GraphResponse, tags=["Search"])

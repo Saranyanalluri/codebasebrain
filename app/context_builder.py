@@ -22,6 +22,8 @@ from pathlib import Path
 from textwrap import dedent
 from typing import Any, Dict, List, Optional
 
+from app.evidence import definition
+
 
 class ContextBuilder:
     """
@@ -1137,6 +1139,8 @@ class ContextBuilder:
                     document
                 )
             )
+            node = definition(source, item["qualified_name"].split(".")[-1]) if source else None
+            item["definition_description"] = (ast.get_docstring(node) or "").split("\n", 1)[0] if node else ""
 
             documents.append(item)
 
@@ -1163,6 +1167,7 @@ class ContextBuilder:
                 "file": document.get("file"),
                 "line": document.get("line"),
                 "control_flow": document["control_flow"],
+                "definition_description": document["definition_description"],
                 "formatted_control_flow": self._format_control_flow(document["control_flow"]),
                 "calls": [
                     self._describe_edge(edge)

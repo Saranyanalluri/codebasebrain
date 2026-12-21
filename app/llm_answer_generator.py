@@ -11,6 +11,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from app.answer_generator import AnswerGenerator
+from app.evidence import named_lookup, words
 from app.identifier_matcher import extract_identifiers
 
 logger = logging.getLogger(__name__)
@@ -100,6 +101,7 @@ class LLMAnswerGenerator:
 
         query_lower = query.lower()
         identifiers = set(extract_identifiers(query_lower))
+        lookup_by_name = "name" in words(query)
 
         best_flow = flows[0]
         best_score = float("-inf")
@@ -114,6 +116,8 @@ class LLMAnswerGenerator:
             control_flow = flow.get("control_flow", [])
             statements = [item for item in control_flow if item.get("type") != "calls"]
             score = 0
+            if lookup_by_name and named_lookup(flow.get("definition_description", "")):
+                score += 25
             if (
                 len(statements) == 1
                 and statements[0].get("type") == "raise"

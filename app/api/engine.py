@@ -8,10 +8,9 @@ import sys
 
 from app.api.errors import ApiProblem
 from app.api.schemas import Citation, GraphEdge, GraphNode, GraphResponse, Page, Symbol
-from app.context_builder import ContextBuilder
+from app.evidence import EvidenceVerifier, query_index
 from app.hybrid_retriever import HybridRetriever
 from app.index_repository import update_index
-from app.llm_answer_generator import LLMAnswerGenerator
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -46,11 +45,8 @@ def index_snapshot(source, budget):
 class EngineIndex:
     def __init__(self, directory):
         self.retriever = HybridRetriever(use_semantic=False, index_dir=directory)
-        self.builder = ContextBuilder(
-            directory / "code_graph.json", directory / "code_documents.json", source_root=None,
-        )
         self.documents = self.retriever.document_by_id
-        graph = self.builder.graph
+        graph = json.loads((directory / "code_graph.json").read_text(encoding="utf-8"))
         self.graph_version = graph.get("schema_version", 1)
         self.nodes = {
             node.get("symbol_id", node["qualified_name"]): node for node in graph["nodes"]
@@ -59,6 +55,7 @@ class EngineIndex:
             edge for edge in graph["edges"]
             if edge["source"] in self.nodes and edge["target"] in self.nodes
         ]
+        self.verifier = EvidenceVerifier(self.documents, self.nodes, self.edges, self.graph_version)
 
     @staticmethod
     def symbol(document):
@@ -73,38 +70,12 @@ class EngineIndex:
         )
 
     def citation(self, document_id):
-        document = self.documents.get(document_id)
-        if document is None:
+        if document_id not in self.documents:
             raise ApiProblem(404, "symbol_not_found", "Symbol was not found in the active index.")
-        lines = document["text"].splitlines()
-        available = "\n".join(lines[:40])
-        excerpt = available[:4000].rstrip("\n")
-        start_line = document["line"]
-        return Citation(
-            **self.symbol(document).model_dump(),
-            end_line=start_line + excerpt.count("\n"),
-            excerpt=excerpt,
-            truncated=len(lines) > 40 or len(available) > 4000,
-        )
+        return Citation(**self.verifier.citation(document_id))
 
     def query(self, request):
-        results = self.retriever.search(
-            request.question, top_k=request.top_k, candidate_k=max(20, request.top_k),
-        )
-        context = self.builder.build(request.question, results, max_results=request.top_k)
-        answer, primary = LLMAnswerGenerator().generate_local(request.question, context)
-        cited_ids = [result["document_id"] for result in results]
-        if primary is not None:
-            cited_ids.remove(primary)
-            cited_ids.insert(0, primary)
-        return {
-            "question": request.question,
-            "answer": answer[:16000],
-            "answer_truncated": len(answer) > 16000,
-            "primary_citation_document_id": primary,
-            "results": results,
-            "citations": [self.citation(document_id) for document_id in cited_ids],
-        }
+        return query_index(self.retriever, self.verifier, request.question, request.top_k)
 
     def symbols(self, query, offset, limit):
         term = query.casefold()

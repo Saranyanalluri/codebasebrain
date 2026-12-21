@@ -1,5 +1,17 @@
 # Development log
 
+## 2026-12-21 — v1.3.0 release preparation
+
+- Confirmed that the default branch includes v1.2.0 and reviewed the Phase 9 diff and verification results. Captured the Jinja 3.1.6 named-template answer and an unsupported dependency abstention through the local frontend and API. The README records the test set, latency methodology, and evaluation limits.
+- npm audit and a PyPI check of 59 installed backend and optional model package versions reported zero advisories. The release diff secret scan found no matches. Release checks are recorded in [GitHub Actions](https://github.com/Saranyanalluri/codebasebrain/actions).
+
+## 2026-12-21 — Phase 9 evidence verification and abstention
+
+- Added claim-level indexed source and direct graph evidence in the API and default CLI. Citation validation checks snapshot identity, document, file, symbol, exact range, and excerpt. Stale and fabricated citations are rejected when saving. The frontend shows supported claims and per-part abstention reasons. Existing provider mode remains available with a separate unverified-prose label.
+- Diagnosed the Jinja gap as a tie between a single-name lookup and a multi-name loader. A documented lookup-by-name contract now disambiguates these cases. The original lexical benchmark passed 9/9 answer checks in both index formats, with Recall@5 still 9/9 and MRR@5 still 0.889 legacy and 0.833 module-aware.
+- On 24 manually reviewed Flask, Requests, Jinja, and GNM questions, the verifier emitted 16/16 supported claims and 24/24 valid citations, accepted 0/20 unsupported parts, and correctly abstained on 16/16 wholly unsupported questions. It covered 8/8 answerable parts and classified 24/24 response statuses correctly. Retrieval plus verification took a median 2.75 ms and p95 31.13 ms on loaded indexes in this run.
+- Verified 58 backend tests including live MySQL, four Playwright tests, the production frontend build, and the live Flask API smoke test. Regression cases include exact excerpts beyond the citation preview, wrong files or symbols, stale versions with reused IDs, false graph premises, partial answers, and named lookup. No database migration or dependency was added.
+
 ## 2026-12-21 — v1.2.0 release preparation
 
 - Confirmed the default branch includes the published v1.1.0 commit and incremental indexing. Reviewed the impact analysis changes and reused the verified Phase 8 tests and benchmark below. Captured the modified-symbol caller paths and deleted-symbol historical evidence through the real local browser and API.

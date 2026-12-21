@@ -136,7 +136,7 @@ def create_app(settings: Settings | None = None):
 
     app = FastAPI(
         title="CodebaseBrain API",
-        version="1.2.0",
+        version="1.3.0",
         description="Index Python source and query its code graph and source evidence.",
         lifespan=lifespan,
     )
