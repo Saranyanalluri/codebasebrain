@@ -169,3 +169,52 @@ export interface GraphResponse {
   offset: number;
   limit: number;
 }
+
+export interface ImpactChange {
+  id: number;
+  kind: "added" | "modified" | "renamed" | "deleted";
+  before: GraphNode | null;
+  after: GraphNode | null;
+  evidence: "git_diff" | "snapshot";
+  pairing: "file_rename" | "matching_definition" | null;
+  content_changed: boolean;
+}
+
+export interface ImpactChanges extends Page<ImpactChange> {
+  index_job_id: string;
+  baseline_available: boolean;
+  base_revision: string | null;
+  revision: string | null;
+  source: "git_diff" | "snapshot";
+}
+
+export interface ImpactTarget {
+  symbol: GraphNode;
+  snapshot: "current" | "previous";
+  roles: Array<{ kind: "endpoint" | "test"; label: string; line: number; evidence: "inferred" }>;
+}
+
+export interface ImpactResult {
+  index_job_id: string;
+  change: ImpactChange | null;
+  targets: ImpactTarget[];
+  affected: Array<ImpactTarget & {
+    classification: "direct_caller" | "transitive_caller" | "static_dependency" | "potential_impact";
+    evidence: "static" | "inferred";
+    path: Array<{
+      dependent: GraphNode;
+      dependency: GraphNode;
+      relation: string;
+      file: string | null;
+      line: number | null;
+      resolution: string | null;
+      evidence: "static" | "inferred";
+    }>;
+  }>;
+  recursive: boolean;
+  truncated: boolean;
+  unresolved: Array<{
+    owner: string; kind: string; expression: string; file: string; line: number; snapshot: "current" | "previous";
+  }>;
+  unresolved_incomplete: boolean;
+}

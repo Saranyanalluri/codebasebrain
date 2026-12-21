@@ -1,5 +1,17 @@
 # Development log
 
+## 2026-12-21 — v1.2.0 release preparation
+
+- Confirmed the default branch includes the published v1.1.0 commit and incremental indexing. Reviewed the impact analysis changes and reused the verified Phase 8 tests and benchmark below. Captured the modified-symbol caller paths and deleted-symbol historical evidence through the real local browser and API.
+- npm audit and the PyPI advisory check for 59 installed backend and optional model package versions reported zero findings. The release diff secret scan found no matches. Release CI runs are recorded in [GitHub Actions](https://github.com/Saranyanalluri/codebasebrain/actions).
+
+## 2026-12-21 — Phase 8 code change impact analysis
+
+- Reused the module graph and the incremental publish workflow. Added per-file fingerprints, endpoint/test indicators, and capped unresolved-site evidence. The latest comparison retains the prior dependency metadata needed for deleted or changed definitions. A v1.1.0 index can still answer caller queries before richer impact metadata is built.
+- Added authenticated repository impact endpoints and a browser view for changing dependency scope, depth, and result limits. Results distinguish static paths, inferred containment and entry-point roles, and historical edges. Git diff changed paths and rename hints are combined with AST fingerprints. Formatting-only changes can leave definitions unchanged. Runtime registration and arbitrary revision ranges are outside the supported view.
+- Tested recursion, circular imports and calls, aliases, inheritance, cross-module paths, dynamic calls, and symbol additions, modifications, renames, and deletions. All 52 backend tests passed, including six on the restored isolated MySQL listener. Four Playwright tests, the production build, Python compilation, and `git diff --check` passed.
+- The controlled, source-only benchmarks matched 2/2 Flask, 7/7 Requests, and 4/4 GNM reviewed caller relationships with zero extra results. Cold analysis took 154.67 ms, 62.13 ms, and 278.22 ms respectively. Warm medians were 0.048 ms, 0.060 ms, and 0.113 ms. Peak RSS was 52.1 MiB, 52.6 MiB, and 110.4 MiB. These results cover callers in the three reviewed scenarios.
+
 ## 2026-12-21 — v1.1.0 release preparation
 
 - Scoped the performance results to the measured runs. With MiniLM, Flask went from 109.59 s to 43.35 s (60.44% less wall time) and reused 404 of 407 embeddings (99.26%). GNM reused 4,258 of 4,261 embeddings (99.93%). GNM lexical indexing went from 20.15 s to 28.13 s (39.60% longer). The interrupted GNM MiniLM rebuild provides equivalence evidence, with its wall time excluded from speedup estimates.

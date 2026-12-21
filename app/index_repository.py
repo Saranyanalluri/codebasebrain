@@ -13,6 +13,7 @@ import time
 from tokenize import detect_encoding
 
 from app import code_document, symbol_table
+from app.impact_facts import CHANGES_FILE, FACTS_FILE, IMPACT_VERSION, change_records, file_facts, read_impact_file
 from app.module_graph import ModuleGraph, import_bindings, module_identity, module_sources, parse_module
 
 
@@ -131,7 +132,7 @@ def load_baseline(previous, manifest):
 
 
 def update_index(repository_path, index_dir, *, previous=None, full=False, embeddings=False,
-                 revision=None, git_renames=(), allow_empty=False):
+                 revision=None, git_renames=(), git_paths=(), git_diff_available=False, allow_empty=False):
     started = time.monotonic()
     repository_path = Path(repository_path).resolve()
     index_dir = Path(index_dir).absolute()
@@ -170,6 +171,9 @@ def update_index(repository_path, index_dir, *, previous=None, full=False, embed
     added, modified, deleted, renamed = file_changes(old, files, git_renames)
     changed = added | modified | deleted | renamed.keys() | set(renamed.values())
     affected = affected_files(old, files, root_package, changed) if baseline is not None else set(files)
+    previous_impact = read_impact_file(previous, FACTS_FILE)
+    previous_files = previous_impact["files"] if previous_impact else {}
+    affected |= paths.keys() - previous_files.keys()
     stats.update(added_files=len(added), modified_files=len(modified), deleted_files=len(deleted),
                  renamed_files=len(renamed), unchanged_files=len((files.keys() & old.keys()) - modified),
                  graph_files_rebuilt=len(affected))
@@ -187,7 +191,8 @@ def update_index(repository_path, index_dir, *, previous=None, full=False, embed
         if file in parsed:
             symbols_by_file[file] = symbol_table.symbols_in_tree(tree, file)
         graph_symbols.extend(symbols_by_file[file])
-    changed_graph = ModuleGraph(modules, graph_symbols).build()
+    resolver = ModuleGraph(modules, graph_symbols)
+    changed_graph = resolver.build()
     for file in affected:
         for phase in (True, False):
             edges_by_file.pop((phase, file), None)
@@ -199,6 +204,25 @@ def update_index(repository_path, index_dir, *, previous=None, full=False, embed
         raise ValueError(f"No Python classes or functions found in {repository_path}")
     graph = {"schema_version": 2, "nodes": [*symbols, *(nodes_by_file[file] for file in paths)],
              "edges": [edge for phase in (True, False) for file in paths for edge in edges_by_file[phase, file]]}
+    impact_files = {file: previous_files[file] for file in paths if file not in affected}
+    for module in modules:
+        file = module.file
+        facts = previous_files[file]["symbols"] if file not in parsed and file in previous_files else file_facts(
+            file, module.tree, symbols_by_file[file],
+        )
+        impact_files[file] = {"symbols": facts, "unresolved": resolver.unresolved.get(file, {"sites": [], "count": 0})}
+    comparison = {
+        "version": IMPACT_VERSION, "baseline_available": previous_impact is not None,
+        "base_revision": previous_impact.get("revision") if previous_impact else None,
+        "revision": revision, "source": "git_diff" if git_diff_available else "snapshot",
+        "changes": [],
+    }
+    if previous_impact is not None and (changed or baseline is None):
+        prior_graph = json.loads((previous / "code_graph.json").read_text(encoding="utf-8"))
+        comparison["changes"] = change_records(previous_files, impact_files, prior_graph, graph, renamed, git_paths)
+        if comparison["changes"]:
+            comparison["previous_graph"] = prior_graph
+            comparison["previous_files"] = previous_files
     documents = []
     for file in paths:
         if file in parsed:
@@ -240,6 +264,9 @@ def update_index(repository_path, index_dir, *, previous=None, full=False, embed
         "code_documents.json": documents,
         MANIFEST: {"version": CACHE_VERSION, "python": sys.version, "root_package": root_package,
                    "revision": revision, "files": files},
+        FACTS_FILE: {"version": IMPACT_VERSION, "revision": revision,
+                     "files": {file: impact_files[file] for file in paths}},
+        CHANGES_FILE: comparison,
     }
     index_dir.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=index_dir.parent) as temporary:

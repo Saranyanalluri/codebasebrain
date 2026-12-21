@@ -1,6 +1,8 @@
 import type {
   Citation,
   GraphResponse,
+  ImpactChanges,
+  ImpactResult,
   IndexMode,
   JobRecord,
   Page,
@@ -157,5 +159,15 @@ export const api = {
     const params = new URLSearchParams({ offset: String(offset), limit: String(limit) });
     if (symbolId) params.set("symbol_id", symbolId);
     return request<GraphResponse>(`${API_BASE}/repositories/${repoId}/graph?${params.toString()}`);
+  },
+  impactChanges: (repoId: string, jobId: string, offset: number) => {
+    const params = new URLSearchParams({ index_job_id: jobId, offset: String(offset), limit: "20" });
+    return request<ImpactChanges>(`${API_BASE}/repositories/${repoId}/impact/changes?${params}`);
+  },
+  analyzeImpact: (repoId: string, jobId: string, target: { symbol_id: string } | { change_id: number },
+                  depth: number, limit: number, relation: "all" | "callers") => {
+    const params = new URLSearchParams({ index_job_id: jobId, depth: String(depth), limit: String(limit), relation });
+    for (const [key, value] of Object.entries(target)) params.set(key, String(value));
+    return request<ImpactResult>(`${API_BASE}/repositories/${repoId}/impact?${params}`);
   },
 };

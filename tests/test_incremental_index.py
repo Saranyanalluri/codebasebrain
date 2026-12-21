@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from app.index_repository import MANIFEST, parse_source, update_index
+from app.impact_facts import CHANGES_FILE, FACTS_FILE
 
 
 class IncrementalIndexTests(unittest.TestCase):
@@ -27,7 +28,10 @@ class IncrementalIndexTests(unittest.TestCase):
         full = self.root / "full"
         update_index(self.source, full, allow_empty=allow_empty)
         for path in full.glob("*.json"):
-            if path.name != MANIFEST:
+            if path.name == FACTS_FILE:
+                actual = json.loads((self.new / path.name).read_text(encoding="utf-8"))
+                self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["files"], actual["files"])
+            elif path.name not in {MANIFEST, CHANGES_FILE}:
                 self.assertEqual(path.read_bytes(), (self.new / path.name).read_bytes(), path.name)
 
     def test_changes_unresolved_import_reexport_and_deleted_edges(self):

@@ -376,7 +376,40 @@ class ApiTests(unittest.TestCase):
         Ingestion.copy_archive(archive, (), snapshot)
         Ingestion.git_metadata(archive, (), snapshot)
         metadata = json.loads((workspace / "git-metadata.json").read_text(encoding="utf-8"))
-        self.assertEqual(metadata, {"revision": git("rev-parse", "HEAD"), "renames": [["original.py", "renamed.py"]]})
+        self.assertEqual(metadata, {
+            "revision": git("rev-parse", "HEAD"), "renames": [["original.py", "renamed.py"]],
+            "changed_paths": ["original.py", "renamed.py"], "diff_available": True,
+        })
+
+    def test_impact_api_tracks_changes_and_rejects_stale_targets(self):
+        with self.client() as client:
+            repo = self.register(client)
+            url = f"{API}/repositories/{repo}"
+            self.assertEqual(client.get(f"{url}/impact/changes").status_code, 409)
+            first = self.start(client, repo)
+            self.wait_for_job(client, first)
+            baseline = client.get(f"{url}/impact/changes").json()
+            self.assertFalse(baseline["baseline_available"])
+            symbol = client.get(f"{url}/symbols", params={"q": "calculate"}).json()["items"][0]
+            impact = client.get(f"{url}/impact", params={"symbol_id": symbol["symbol_id"], "relation": "callers"}).json()
+            self.assertEqual(impact["affected"][0]["classification"], "direct_caller")
+            self.assertEqual(impact["affected"][0]["symbol"]["qualified_name"], "process")
+            self.write_source("example", "def process(value):\n    return 0\n")
+            current = self.start(client, repo)
+            self.wait_for_job(client, current)
+            response = client.get(f"{url}/impact/changes")
+            self.assertEqual(response.status_code, 200, response.text)
+            latest = response.json()
+            deleted = next(change for change in latest["items"] if change["kind"] == "deleted")
+            self.assertTrue(latest["baseline_available"])
+            self.assertEqual(deleted["before"]["qualified_name"], "calculate")
+            old = client.get(f"{url}/impact", params={"change_id": deleted["id"], "relation": "callers", "index_job_id": current})
+            self.assertEqual(old.status_code, 200, old.text)
+            self.assertEqual(old.json()["affected"][0]["snapshot"], "previous")
+            self.assertEqual(client.get(f"{url}/impact", params={"change_id": deleted["id"], "index_job_id": first}).status_code, 409)
+            self.assertEqual(client.get(f"{url}/impact", params={"change_id": 50}).status_code, 404)
+            self.assertEqual(client.get(f"{url}/impact", params={"change_id": 0, "symbol_id": "both"}).status_code, 422)
+            self.assertEqual(client.get(f"{url}/impact", params={"change_id": 0, "depth": 11}).status_code, 422)
 
     def test_public_github_adapter_and_selected_package(self):
         commands = []

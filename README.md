@@ -1,4 +1,4 @@
-# CodebaseBrain v1.1.0
+# CodebaseBrain v1.2.0
 
 CodebaseBrain helps developers understand an unfamiliar Python repository. It indexes definitions, imports, and statically resolved calls so you can ask how a feature works, inspect its dependencies, and check an answer against cited source lines. The bundled Flask index works immediately from the CLI.
 
@@ -6,6 +6,7 @@ CodebaseBrain helps developers understand an unfamiliar Python repository. It in
 
 - Register local Python directories or ingest public GitHub repositories. Track, cancel, and retry indexing jobs.
 - Update indexes incrementally and inspect file changes, reused documents and embeddings, and elapsed time.
+- Trace code change impact through static dependency paths and identify potentially affected endpoints and tests.
 - Ask questions with source citations, search symbols, and inspect call and import relationships.
 - View query history and save answers with their citations.
 - Use optional account registration and repository ownership. Run the API with local deterministic answers or enable local MiniLM retrieval in the CLI.
@@ -29,6 +30,12 @@ Captured from the deployed browser frontend using the browser test fixture and t
 ![CodebaseBrain showing the source excerpt and static call edge for the selected symbol](docs/screenshots/dependency-graph.png)
 
 ![The deployed CodebaseBrain frontend showing a cited answer from the GNM shape package](docs/screenshots/gnm-cited-answer.png)
+
+The following Impact Analysis captures use a synthetic quote service indexed through the local frontend and API.
+
+![Impact Analysis showing caller paths from a modified pricing function to a potential HTTP endpoint and test](docs/screenshots/impact-dependency-paths.png)
+
+![Impact Analysis showing a deleted pricing symbol and its direct caller in the previous snapshot](docs/screenshots/impact-deleted-symbol.png)
 
 ## Run locally
 
@@ -181,6 +188,8 @@ For GitHub ingestion, use `source = @{ kind = 'github'; url = 'https://github.co
 | `GET /repositories/{id}/symbols?q=...` | Search indexed names and source paths |
 | `GET /repositories/{id}/symbols/{document_id}/source` | Get the indexed excerpt and its source lines |
 | `GET /repositories/{id}/graph?symbol_id=...` | Inspect graph edges and their endpoint nodes |
+| `GET /repositories/{id}/impact/changes` | List added, modified, renamed, and deleted symbols in the latest index comparison |
+| `GET /repositories/{id}/impact` | Analyze reverse dependencies for exactly one `symbol_id` or `change_id` |
 
 List and graph routes accept `offset` and `limit`. Requests that fail return an `error` object containing `code`, `message`, and validation `details`. Failed indexing jobs keep their error details in the job record. Progress reports completed stages. A failed or cancelled rebuild leaves the last published index queryable. The source route accepts the query response's `index_job_id` to detect stale citations after a rebuild. The `primary_citation_document_id` identifies the cited control-flow source when the answer generator selects one. The remaining citations are retrieved evidence.
 
@@ -269,7 +278,7 @@ For host development, use Python 3.12 and Node.js 22. Run `python3.12 -m venv .v
 
 ## Verification
 
-The v1.1.0 local verification passed 46 backend tests, including six live MySQL tests, the frontend production build, and four Playwright tests against Docker Compose. See [the development log](DEVELOPMENT_LOG.md) and [hosted CI](https://github.com/Saranyanalluri/codebasebrain/actions) for verification.
+The v1.2.0 local verification passed 52 backend tests, including six live MySQL tests, the frontend production build, and four Playwright tests against the isolated authenticated API. See [the development log](DEVELOPMENT_LOG.md) and [hosted CI](https://github.com/Saranyanalluri/codebasebrain/actions) for verification.
 
 | Benchmark | Legacy or bundled | Module-aware rebuild |
 | --- | ---: | ---: |
@@ -336,6 +345,33 @@ The second command requires the cached MiniLM model. The benchmark checks byte-f
 Flask's MiniLM update reduced wall time by **60.44%** in this run. GNM's lexical update took **39.60% longer** than the clean rebuild. The edited files reached every Flask module and most GNM modules through their import connections. The GNM clean MiniLM rebuild completed across a tool-host interruption, so its elapsed time is unsuitable for a speedup estimate. The initial GNM MiniLM build, before the controlled edits, took 602.97 s.
 
 Incremental and clean builds matched byte-for-byte across all five JSON index artifacts, with identical top-five lexical rankings and Recall@5 of 4/4 per repository. Maximum absolute differences between the incremental and clean MiniLM vectors were `5.96e-8` for Flask and `7.45e-8` for GNM.
+
+### Code change impact analysis
+
+Open **Impact Analysis** to select a symbol or an entry from the latest change list. You can restrict results to callers, choose a depth from 1 to 10, and return up to 100 symbols. Each result has a source path explaining the relationship. Call, import, and inheritance edges are static evidence. Containment paths and route or test labels are inferred. Results from the previous snapshot are labeled as historical, including the callers of deleted symbols. The unresolved list includes dynamic or unsupported relationships observed within the indexed scopes. Static evidence alone cannot establish runtime breakage.
+
+The first index with impact data establishes a baseline. Re-index after changing the source to compare against that baseline. GitHub comparisons use changed paths and available rename metadata from the Git diff, then compare Python definitions. Local comparisons use source snapshots. Formatting-only edits can leave definitions unchanged. Definition renames are inferred only for unambiguous matching shapes or tracked file moves. The analyzer recognizes literal route decorators on locally declared Flask and FastAPI applications or routers, and test definitions named by common Python conventions. Runtime route registration, dynamic dispatch, and arbitrary Git revision ranges are outside this view.
+
+```sh
+curl 'http://127.0.0.1:8000/api/v1/repositories/REPOSITORY_ID/impact/changes'
+curl 'http://127.0.0.1:8000/api/v1/repositories/REPOSITORY_ID/impact?change_id=0&relation=callers&depth=4&limit=30&index_job_id=INDEX_JOB_ID'
+```
+
+Use the active `index_job_id` returned in the change list to guard against publishing a new index between requests. For authenticated deployments, add the same bearer header used for repository queries.
+
+The controlled benchmark makes one static edit per checkout and compares results with caller lists taken from the source before running the analyzer. Flask was scoped to `src/flask` at `d318b683`, Requests to `src/requests` at `76dfda3`, and GNM to its root at `90ba15b`. Each result uses the specified caller depth. Cold latency includes loading both graph snapshots and the first analysis. Warm latency is the median of 25 repeated analysis calls. Peak RSS is for the fresh analysis process, excluding indexing and HTTP.
+
+| Repository | Impact target | Correct / expected / reported | Precision | Recall | Cold | Warm median | Peak RSS |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Flask | `Flask.dispatch_request`, depth 2 | 2 / 2 / 2 | 100% | 100% | 154.67 ms | 0.048 ms | 52.1 MiB |
+| Requests | `api.request`, depth 1 | 7 / 7 / 7 | 100% | 100% | 62.13 ms | 0.060 ms | 52.6 MiB |
+| GNM | `gnm_landmarks.load_landmarks`, depth 1 | 4 / 4 / 4 | 100% | 100% | 278.22 ms | 0.113 ms | 110.4 MiB |
+
+These measurements cover three reviewed caller sets. They do not estimate accuracy for dynamic calls, endpoint or test discovery, or repository-wide change impact.
+
+```sh
+python -m tests.benchmark_impact --flask data/repositories/flask/src/flask --requests .local/phase8-requests/src/requests --gnm .local/phase7-gnm
+```
 
 ## Current limits
 

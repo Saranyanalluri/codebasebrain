@@ -10,7 +10,7 @@ import sys
 from tempfile import TemporaryDirectory
 import time
 
-from app.hybrid_retriever import HybridRetriever
+from app.impact_facts import CHANGES_FILE, FACTS_FILE
 from app.index_repository import MANIFEST, update_index
 
 
@@ -79,6 +79,8 @@ def stage_source(source, target):
 
 
 def retrieval(index, expected):
+    from app.hybrid_retriever import HybridRetriever
+
     retriever = HybridRetriever(use_semantic=False, index_dir=index)
     results = []
     for name in expected:
@@ -112,7 +114,7 @@ def compare(scenario, original, workspace, embeddings):
     full_stats = measure(source, full, None, embeddings)
     print(f"{scenario} clean full: {json.dumps(full_stats)}", flush=True)
     for path in sorted(full.glob("*.json")):
-        if path.name != MANIFEST and path.read_bytes() != (incremental / path.name).read_bytes():
+        if path.name not in {MANIFEST, CHANGES_FILE, FACTS_FILE} and path.read_bytes() != (incremental / path.name).read_bytes():
             raise AssertionError(f"Artifacts differ for {scenario}: {path.name}")
     expected = (*symbols, "call_incremental_probe", "indexed_rename_fixture")
     rankings = retrieval(incremental, expected)

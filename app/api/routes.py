@@ -5,7 +5,8 @@ from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response
 
 from app.api.errors import ApiProblem
 from app.api.schemas import (
-    Citation, ErrorResponse, GraphResponse, IndexRequest, JobRecord, Page, QueryHistoryRecord, QueryRequest,
+    Citation, ErrorResponse, GraphResponse, ImpactChanges, ImpactRelation, ImpactResponse,
+    IndexRequest, JobRecord, Page, QueryHistoryRecord, QueryRequest,
     QueryResponse, RepositoryCreate, RepositoryRecord, SavedAnswerCreate, SavedAnswerRecord, Symbol,
     TokenResponse, UserLogin, UserRecord, UserRegister,
 )
@@ -201,3 +202,28 @@ def graph(
 ):
     job_id, engine = backend.active_index(repo_id, owner_id=owner_id)
     return engine.graph(job_id, symbol_id, offset, limit)
+
+
+@router.get("/repositories/{repo_id}/impact/changes", response_model=ImpactChanges, tags=["Impact"])
+def impact_changes(repo_id: UUID, backend: Service, owner_id: OwnerId, offset: Offset = 0, limit: Limit = 30,
+                   index_job_id: UUID | None = None):
+    job, impact = backend.impact_index(repo_id, owner_id, index_job_id)
+    return {"index_job_id": job, **impact.changes(offset, limit)}
+
+
+@router.get("/repositories/{repo_id}/impact", response_model=ImpactResponse, tags=["Impact"])
+def analyze_impact(
+    repo_id: UUID, backend: Service, owner_id: OwnerId,
+    symbol_id: Annotated[str | None, Query(min_length=1, max_length=2048)] = None,
+    change_id: Annotated[int | None, Query(ge=0, le=1_000_000)] = None,
+    depth: Annotated[int, Query(ge=1, le=10)] = 4,
+    limit: Limit = 30, relation: ImpactRelation = "all", index_job_id: UUID | None = None,
+):
+    if (symbol_id is None) == (change_id is None):
+        raise ApiProblem(422, "invalid_impact_target", "Select exactly one symbol or change.")
+    job, impact = backend.impact_index(repo_id, owner_id, index_job_id)
+    try:
+        result = impact.analyze(symbol_id=symbol_id, change_id=change_id, depth=depth, limit=limit, relation=relation)
+    except KeyError as error:
+        raise ApiProblem(404, "impact_target_not_found", "The impact target was not found in this index.") from error
+    return {"index_job_id": job, **result}

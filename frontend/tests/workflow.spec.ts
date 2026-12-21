@@ -38,6 +38,16 @@ test("authenticated repository indexing, cited answer, graph, and saved history"
   if (screenshots) {
     await page.screenshot({ path: join(screenshots, "dependency-graph.png"), fullPage: true });
   }
+  await page.getByRole("button", { name: "Impact Analysis" }).click();
+  await page.getByRole("button", { name: "Find a symbol" }).click();
+  await page.getByLabel("Symbol name or file").fill("calculate");
+  await page.getByRole("button", { name: "Search symbols" }).click();
+  await page.getByRole("button", { name: /calculations\.calculate/ }).click();
+  await page.getByLabel("Dependencies").selectOption("callers");
+  await page.getByRole("button", { name: "Analyze impact" }).click();
+  await expect(page.getByRole("heading", { name: "Impact results" })).toBeVisible();
+  await page.getByText(/Direct caller/).click();
+  await expect(page.getByText("calculations.process → calls → calculations.calculate")).toBeVisible();
   await page.getByRole("button", { name: /History & Saved/ }).click();
   await expect(page.getByText("Process notes", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Query History (1)" })).toBeVisible();

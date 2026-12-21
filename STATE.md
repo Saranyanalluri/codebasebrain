@@ -1,5 +1,11 @@
 # Project state
 
+## v1.2.0 release — Phase 8 code change impact analysis
+
+Implemented and verified locally on `feature/code-change-impact`. **Impact Analysis** can inspect a current symbol or the latest indexed change. It reports cycle-safe direct and transitive caller paths, reverse imports and inheritance, inferred containment and potential endpoint/test labels, and unresolved references. Historical graph evidence remains available for deleted or changed symbols. Index updates combine Git changed paths and rename hints with definition comparison, with snapshot fallback. The first index with impact evidence establishes the baseline. No database migration or model service is required.
+
+All 52 backend tests, including six live MySQL tests, and four Playwright tests passed. The frontend production build, Python compilation, and `git diff --check` passed. The controlled Flask, Requests, and GNM benchmarks matched all 13 reviewed caller relationships. These three cases had 100% measured precision and recall. The [README](README.md#code-change-impact-analysis) records latency, peak memory, coverage limits, and links to authentic frontend captures. Hosted verification is recorded in [GitHub Actions](https://github.com/Saranyanalluri/codebasebrain/actions).
+
 ## v1.1.0 release — Phase 7 incremental indexing
 
 Implemented on `feature/incremental-indexing`. The API, CLI, and frontend support incremental updates and an explicit full rebuild. Indexes contain versioned content hashes, and GitHub jobs record their source revision and use Git rename metadata when available. Unchanged documents and exact MiniLM inputs are reused. Conservative graph invalidation follows connected imports, additions, deletions, and inheritance, and removes stale symbols and edges. The existing active index stays queryable on cancellation or publication failure. MySQL revision `0003_indexing_job_stats` persists job statistics.

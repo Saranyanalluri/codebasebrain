@@ -28,6 +28,7 @@ from app.api.schemas import (
 )
 from app.api.settings import Settings
 from app.api.storage import Catalog, IndexFiles
+from app.impact_analysis import ImpactIndex
 
 
 logger = logging.getLogger(__name__)
@@ -48,6 +49,7 @@ class RepositoryService:
         self.lock = RLock()
         self.events: dict[UUID, Event] = {}
         self.cache: OrderedDict[UUID, EngineIndex] = OrderedDict()
+        self.impact_cache: OrderedDict[UUID, ImpactIndex] = OrderedDict()
         self.query_slots = BoundedSemaphore(settings.workers * 2)
         self._auth_secret = settings.auth_secret or secrets.token_hex(32)
         self.recover()
@@ -138,6 +140,7 @@ class RepositoryService:
             active_index_id = self.catalog.delete_repository(repo_id)
             if active_index_id:
                 self.cache.pop(active_index_id, None)
+                self.impact_cache.pop(active_index_id, None)
                 self.files.discard(self.files.index(active_index_id))
 
     def start_job(self, repo_id, owner_id: UUID | None = None, *, mode="incremental"):
@@ -208,6 +211,7 @@ class RepositoryService:
                 completed = True
                 if previous:
                     self.cache.pop(previous, None)
+                    self.impact_cache.pop(previous, None)
                     self.files.discard(self.files.index(previous))
             logger.info("Indexing succeeded for job %s", job_id)
         except JobCancelled:
@@ -268,6 +272,24 @@ class RepositoryService:
             if len(self.cache) > INDEX_CACHE_SIZE:
                 self.cache.popitem(last=False)
             return job_id, self.cache[job_id]
+
+    def impact_index(self, repo_id, owner_id, expected_job=None):
+        with self.lock:
+            repository = self._require_owned_repository(repo_id, owner_id)
+            job = repository.active_index_job_id
+            if job is None:
+                raise ApiProblem(409, "index_required", "Build an index for this repository first.")
+            if expected_job is not None and job != expected_job:
+                raise ApiProblem(409, "index_changed", "The index changed. Reload impact analysis.")
+            if job not in self.impact_cache:
+                try:
+                    self.impact_cache[job] = ImpactIndex(self.files.index(job))
+                except (OSError, KeyError, ValueError) as error:
+                    raise ApiProblem(503, "index_unavailable", "Impact data could not be loaded.") from error
+            self.impact_cache.move_to_end(job)
+            if len(self.impact_cache) > INDEX_CACHE_SIZE:
+                self.impact_cache.popitem(last=False)
+            return job, self.impact_cache[job]
 
     def query(self, repo_id, request, owner_id: UUID | None = None):
         if not self.query_slots.acquire(blocking=False):

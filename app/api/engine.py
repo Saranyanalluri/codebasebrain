@@ -149,6 +149,7 @@ def worker_main(source: Path, index: Path, report: Path, previous=None, full=Fal
         documents, edges, stats = update_index(
             source, index, previous=previous, full=full, embeddings=embeddings,
             revision=git.get("revision"), git_renames=git.get("renames", ()),
+            git_paths=git.get("changed_paths", ()), git_diff_available=git.get("diff_available", False),
         )
         outcome = {"documents": documents, "edges": edges, "stats": stats}
     except SyntaxError as error:

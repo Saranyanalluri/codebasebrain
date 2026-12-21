@@ -266,6 +266,78 @@ class GraphResponse(BaseModel):
     limit: int
 
 
+ImpactEvidence = Literal["static", "inferred"]
+ImpactSnapshot = Literal["current", "previous"]
+ImpactRelation = Literal["all", "callers"]
+
+
+class ImpactChange(BaseModel):
+    id: int
+    kind: Literal["added", "modified", "renamed", "deleted"]
+    before: GraphNode | None
+    after: GraphNode | None
+    evidence: Literal["git_diff", "snapshot"]
+    pairing: Literal["file_rename", "matching_definition"] | None
+    content_changed: bool
+
+
+class ImpactChanges(Page[ImpactChange]):
+    index_job_id: UUID
+    baseline_available: bool
+    base_revision: str | None
+    revision: str | None
+    source: Literal["git_diff", "snapshot"]
+
+
+class ImpactRole(BaseModel):
+    kind: Literal["endpoint", "test"]
+    label: str
+    line: int
+    evidence: Literal["inferred"] = "inferred"
+
+
+class ImpactTarget(BaseModel):
+    symbol: GraphNode
+    snapshot: ImpactSnapshot
+    roles: list[ImpactRole]
+
+
+class ImpactStep(BaseModel):
+    dependent: GraphNode
+    dependency: GraphNode
+    relation: str
+    evidence: ImpactEvidence
+    file: str | None
+    line: int | None
+    resolution: str | None
+
+
+class AffectedSymbol(ImpactTarget):
+    classification: Literal["direct_caller", "transitive_caller", "static_dependency", "potential_impact"]
+    evidence: ImpactEvidence
+    path: list[ImpactStep]
+
+
+class UnresolvedSite(BaseModel):
+    owner: str
+    line: int
+    kind: Literal["dynamic_dispatch", "unresolved_call", "unresolved_import", "unresolved_base"]
+    expression: str
+    file: str
+    snapshot: ImpactSnapshot
+
+
+class ImpactResponse(BaseModel):
+    index_job_id: UUID
+    change: ImpactChange | None
+    targets: list[ImpactTarget]
+    affected: list[AffectedSymbol]
+    recursive: bool
+    truncated: bool
+    unresolved: list[UnresolvedSite]
+    unresolved_incomplete: bool
+
+
 class HealthResponse(BaseModel):
     status: Literal["ok", "ready"]
 

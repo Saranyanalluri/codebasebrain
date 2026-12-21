@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { ApiError, api, type SignedInUser } from "./api";
 import { AuthGate } from "./AuthGate";
+import { ImpactView } from "./ImpactView";
 import type {
   Citation,
   GraphResponse,
@@ -30,7 +31,7 @@ import type {
   SymbolItem,
 } from "./types";
 
-type Tab = "ask" | "explore" | "jobs" | "saved";
+type Tab = "ask" | "explore" | "impact" | "jobs" | "saved";
 
 const ACTIVE_STATUSES = new Set(["queued", "running", "cancelling"]);
 
@@ -515,11 +516,12 @@ function Dashboard({ user, signOut }: { user: SignedInUser | null; signOut: () =
           ) : (
             <>
               {/* Tabs */}
-              <div className="border-b border-slate-800 px-6 flex items-center gap-1 bg-slate-900/30">
+              <div className="border-b border-slate-800 px-6 flex flex-wrap items-center gap-1 bg-slate-900/30">
                 {(
                   [
                     ["ask", "Ask & Citations", Sparkles],
                     ["explore", "Symbols & Graph", GitBranch],
+                    ["impact", "Impact Analysis", GitBranch],
                     ["jobs", `Jobs (${jobs.length})`, Loader2],
                     ["saved", `History & Saved (${savedAnswers.length})`, Bookmark],
                   ] as const
@@ -540,6 +542,9 @@ function Dashboard({ user, signOut }: { user: SignedInUser | null; signOut: () =
               </div>
 
               <div className="flex-1 p-6 overflow-y-auto space-y-6">
+                {tab === "impact" && (activeIndexId ? (
+                  <ImpactView key={activeIndexId} repositoryId={selectedRepo.id} indexJobId={activeIndexId} />
+                ) : <p className="text-sm text-slate-400">Index this repository to analyze its dependencies.</p>)}
                 {/* Tab 1: Ask & Citations */}
                 {tab === "ask" && (
                   <div className="max-w-5xl space-y-6">

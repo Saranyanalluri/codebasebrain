@@ -123,6 +123,24 @@ def is_link(path, info):
     return stat.S_ISLNK(info.st_mode) or path.is_junction()
 
 
+def git_changed_paths(data, prefix, old_paths, new_paths):
+    fields = iter(data.decode("utf-8", errors="surrogateescape").rstrip("\0").split("\0") if data else [])
+    scope = "/".join(prefix) + "/" if prefix else ""
+    changed, renames = set(), []
+    for status in fields:
+        first = next(fields, "")
+        second = next(fields, "") if status.startswith(("R", "C")) else first
+        old = first[len(scope):] if first.startswith(scope) else ""
+        new = second[len(scope):] if second.startswith(scope) else ""
+        if old in old_paths:
+            changed.add(old)
+        if new in new_paths:
+            changed.add(new)
+        if status.startswith("R") and old in old_paths and new in new_paths:
+            renames.append((old, new))
+    return {"renames": renames, "changed_paths": sorted(changed)}
+
+
 class Snapshot:
     def __init__(self, root: Path, budget: JobBudget):
         self.root = root
@@ -327,34 +345,25 @@ class Ingestion:
         if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", revision):
             return
 
-        metadata = {"revision": revision, "renames": []}
+        metadata = {"revision": revision, "renames": [], "changed_paths": [], "diff_available": False}
         previous = read_manifest(budget.previous_index)
         before = previous.get("revision") if previous else None
         if isinstance(before, str) and before != revision and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", before):
             paths = {path.relative_to(snapshot.root).as_posix() for path in snapshot.root.rglob("*.py")}
             old = previous["files"].keys()
-            # A rename requires both a missing path and a new one. Avoid fetching
-            # the previous commit for ordinary edits and no-op jobs.
-            if old - paths and paths - old:
+            if old or paths:
                 command, env = Ingestion.git_context(budget)
                 checkout = budget.workspace / "remote"
                 git = [*command, "-C", str(checkout)]
-                diff = budget.workspace / "git-renames"
+                diff = budget.workspace / "git-changes"
                 if budget.run([*git, "cat-file", "-e", f"{before}^{{commit}}"], env=env) == 0 or budget.run(
                     [*git, "fetch", "--depth=1", "--no-tags", "origin", before], env=env,
                 ) == 0:
                     if budget.run([
                         *git, "diff", "--no-ext-diff", "--no-textconv", "--name-status", "-z",
-                        "--find-renames", "-l200", "--diff-filter=R", f"--output={diff}", before, revision, "--",
+                        "--find-renames", "-l200", f"--output={diff}", before, revision, "--",
                     ], env=env) == 0:
-                        fields = diff.read_bytes().decode("utf-8", errors="surrogateescape").rstrip("\0").split("\0")
-                        scope = "/".join(prefix) + "/" if prefix else ""
-                        metadata["renames"] = [
-                            (a[len(scope):], b[len(scope):])
-                            for status, a, b in zip(fields[::3], fields[1::3], fields[2::3])
-                            if status.startswith("R") and a.startswith(scope) and b.startswith(scope)
-                            and a[len(scope):] in old and b[len(scope):] in paths
-                        ]
+                        metadata.update(git_changed_paths(diff.read_bytes(), prefix, old, paths), diff_available=True)
         (budget.workspace / "git-metadata.json").write_text(json.dumps(metadata), encoding="utf-8")
 
     @staticmethod

@@ -181,6 +181,7 @@ class ModuleGraph:
         self.bases = {}
         self.children = defaultdict(set)
         self.edges = []
+        self.unresolved = defaultdict(lambda: {"sites": [], "count": 0})
 
         for module in modules:
             self.modules[module.file] = module
@@ -302,6 +303,14 @@ class ModuleGraph:
             **metadata,
         })
 
+    def unresolved_site(self, module, owner, node, kind, expression):
+        group = self.unresolved[module.file]
+        group["count"] += 1
+        if len(group["sites"]) < 100:
+            group["sites"].append({
+                "owner": owner, "line": node.lineno, "kind": kind, "expression": expression[:160],
+            })
+
     def collect_class(self, module, node):
         class_id = self.locations[(module.file, node.lineno)]
         candidates = defaultdict(list)
@@ -339,6 +348,8 @@ class ModuleGraph:
                 self.edge(class_id, target, "INHERITS", module, node)
                 self.children[target].add(class_id)
             else:
+                self.unresolved_site(module, class_id, base, "unresolved_base",
+                                     ".".join(expression_parts(base)) or type(base).__name__)
                 target = None
             resolved_bases.append(target)
         self.bases[class_id] = resolved_bases
@@ -378,6 +389,9 @@ class ModuleGraph:
                     imported = self.imported_submodule(imported, binding.member) or imported
                 if imported and imported.id != module.id:
                     self.edge(module.id, imported.id, "IMPORTS", module, node, member=binding.member)
+                elif not imported:
+                    self.unresolved_site(module, module.id, node, "unresolved_import",
+                                         ".".join(filter(None, (binding.module, binding.member))))
 
     def collect_calls(self, module, node, scope, class_id=None):
         if scope is None:
@@ -399,6 +413,10 @@ class ModuleGraph:
                 self.symbols[target]["type"] != "method" or target in self.callable_methods
             ):
                 self.edge(source, target, "CALLS", module, call, resolution=resolution)
+            else:
+                parts = expression_parts(call.func)
+                kind = "dynamic_dispatch" if not parts or len(parts) > 1 else "unresolved_call"
+                self.unresolved_site(module, source, call, kind, ".".join(parts) or type(call.func).__name__)
 
     @staticmethod
     def function_syntax(node):
