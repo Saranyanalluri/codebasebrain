@@ -52,6 +52,7 @@ export function AuthGate({ children }: {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     const fields = new FormData(event.currentTarget);
     setPending(true);
     setError(null);
@@ -74,7 +75,7 @@ export function AuthGate({ children }: {
   return (
     <main className="grid min-h-screen place-items-center bg-slate-950 p-4 text-slate-100">
       <section className="w-full max-w-sm rounded-xl border border-slate-800 bg-slate-900 p-6">
-        <h1 className="text-lg font-semibold">CodebaseBrain</h1>
+        <h1 className="text-xl font-semibold">CodebaseBrain</h1>
         {status === "loading" && <p role="status" className="mt-4 text-sm">Connecting…</p>}
         {status === "failed" && (
           <div className="mt-4 space-y-3 text-sm">
@@ -86,8 +87,9 @@ export function AuthGate({ children }: {
         )}
         {status === "required" && (
           <form className="mt-4 space-y-4 text-sm" onSubmit={submit}>
+            <h2 className="text-sm font-medium text-slate-300">{mode === "register" ? "Create a local account" : "Sign in to your workspace"}</h2>
             <label className="block">Username
-              <input name="username" autoComplete="username" className={inputClass} required maxLength={80} />
+              <input name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} className={inputClass} required maxLength={80} />
             </label>
             <label className="block">Password
               <input key={mode} name="password" type="password" required maxLength={128}
@@ -99,6 +101,7 @@ export function AuthGate({ children }: {
               className="w-full rounded-md bg-indigo-600 px-3 py-2 font-medium hover:bg-indigo-500 disabled:opacity-50">
               {mode === "register" ? "Create account" : "Sign in"}
             </button>
+            {pending && <p role="status" className="text-slate-400">{mode === "register" ? "Creating account…" : "Signing in…"}</p>}
             <button type="button" disabled={pending} className="text-indigo-300 underline" onClick={() => {
               setMode(mode === "login" ? "register" : "login");
               setError(null);

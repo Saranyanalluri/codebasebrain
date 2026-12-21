@@ -95,6 +95,7 @@ export const api = {
     }),
   listRepositories: (offset = 0, limit = 50) =>
     request<Page<RepositoryRecord>>(`${API_BASE}/repositories?offset=${offset}&limit=${limit}`),
+  getRepository: (repoId: string) => request<RepositoryRecord>(`${API_BASE}/repositories/${repoId}`),
   registerRepository: (name: string, source: SourceSpec) =>
     request<RepositoryRecord>(`${API_BASE}/repositories`, {
       method: "POST",

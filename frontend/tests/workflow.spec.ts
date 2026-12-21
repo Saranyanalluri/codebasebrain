@@ -6,7 +6,13 @@ test("authenticated repository indexing, cited answer, graph, and saved history"
   const username = `browser_${randomUUID().slice(0, 12)}`;
   const password = "Browser-test-only-password";
   const screenshots = process.env.CODEBASEBRAIN_E2E_SCREENSHOTS;
-  if (screenshots) await page.setViewportSize({ width: 1440, height: 1000 });
+  if (screenshots) await page.setViewportSize({ width: 1440, height: 850 });
+  async function checkPhoneLayout() {
+    const previous = page.viewportSize()!;
+    await page.setViewportSize({ width: 375, height: 760 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+    await page.setViewportSize(previous);
+  }
   await page.goto("/");
   await page.getByRole("button", { name: "Register an account" }).click();
   await page.getByLabel("Username").fill(username);
@@ -17,9 +23,10 @@ test("authenticated repository indexing, cited answer, graph, and saved history"
   await page.getByPlaceholder("Repository name (e.g. Flask)").fill("Browser fixture");
   await page.getByPlaceholder("Relative path under local_root").fill("browser-fixture");
   await page.getByRole("button", { name: "Create Repository" }).click();
-  await expect(page.getByText("Browser fixture", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Browser fixture" })).toBeVisible();
   await page.getByRole("button", { name: "Index", exact: true }).click();
   await expect(page.getByText("100%", { exact: true })).toBeVisible({ timeout: 15_000 });
+  if (screenshots) await page.screenshot({ path: join(screenshots, "indexing-dashboard.png"), fullPage: true });
   await page.getByRole("button", { name: "Ask & Citations" }).click();
   await page.getByPlaceholder("Ask a question about this codebase...").fill("Explain calculations.process.");
   await page.getByRole("button", { name: "Ask", exact: true }).click();
@@ -28,6 +35,8 @@ test("authenticated repository indexing, cited answer, graph, and saved history"
   await expect(page.getByText("Snapshot checked")).toBeVisible();
   await expect(page.getByText("Indexed source evidence")).toBeVisible();
   await expect(page.getByText("calculations.py:5-6", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ask", exact: true })).toBeEnabled();
+  await checkPhoneLayout();
   if (screenshots) {
     await page.screenshot({ path: join(screenshots, "cited-answer.png"), fullPage: true });
   }
@@ -37,9 +46,15 @@ test("authenticated repository indexing, cited answer, graph, and saved history"
   await page.getByRole("button", { name: "Inspect Graph" }).first().click();
   await expect(page.getByRole("heading", { name: /Graph Edges/ })).toBeVisible();
   await expect(page.getByText(/^CALLS(?: |$)/).first()).toBeVisible();
-  if (screenshots) {
-    await page.screenshot({ path: join(screenshots, "dependency-graph.png"), fullPage: true });
-  }
+  await page.getByLabel("Symbol or file path").fill("unmatched_symbol_name");
+  await page.getByRole("button", { name: "Search Symbols" }).click();
+  await expect(page.getByText("No symbols match this search.")).toBeVisible();
+  await page.getByLabel("Symbol or file path").fill("process");
+  await page.getByRole("button", { name: "Search Symbols" }).click();
+  await page.getByRole("button", { name: /calculations\.process.*function/ }).click();
+  await expect(page.getByLabel("Source excerpt from calculations.py")).toBeVisible();
+  await checkPhoneLayout();
+  if (screenshots) await page.screenshot({ path: join(screenshots, "dependency-graph.png"), fullPage: true });
   await page.getByRole("button", { name: "Impact Analysis" }).click();
   await page.getByRole("button", { name: "Find a symbol" }).click();
   await page.getByLabel("Symbol name or file").fill("calculate");
@@ -50,6 +65,8 @@ test("authenticated repository indexing, cited answer, graph, and saved history"
   await expect(page.getByRole("heading", { name: "Impact results" })).toBeVisible();
   await page.getByText(/Direct caller/).click();
   await expect(page.getByText("calculations.process → calls → calculations.calculate")).toBeVisible();
+  await checkPhoneLayout();
+  if (screenshots) await page.screenshot({ path: join(screenshots, "impact-overview.png"), fullPage: true });
   await page.getByRole("button", { name: /History & Saved/ }).click();
   await expect(page.getByText("Process notes", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Query History (1)" })).toBeVisible();
@@ -65,11 +82,11 @@ test("authenticated repository indexing, cited answer, graph, and saved history"
   await page.getByRole("button", { name: "Full rebuild", exact: true }).click();
   await expect(page.getByText(/^Full rebuild in /)).toHaveCount(2, { timeout: 15_000 });
   await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page.getByText("Browser fixture", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Browser fixture" })).toHaveCount(0);
   await page.getByLabel("Username").fill(username);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByText("Browser fixture", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Browser fixture" })).toBeVisible();
   await page.getByRole("button", { name: "Ask & Citations" }).click();
   const question = page.getByPlaceholder("Ask a question about this codebase...");
   await question.fill("Does calculations.process call calculations.calculate? Does calculations.calculate call calculations.process?");
@@ -80,5 +97,7 @@ test("authenticated repository indexing, cited answer, graph, and saved history"
   await question.fill("How does this repository predict tomorrow's weather?");
   await page.getByRole("button", { name: "Ask", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Evidence unavailable" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ask", exact: true })).toBeEnabled();
   await expect(page.getByRole("button", { name: "Save Answer" })).toHaveCount(0);
+  if (screenshots) await page.screenshot({ path: join(screenshots, "abstention.png"), fullPage: true });
 });

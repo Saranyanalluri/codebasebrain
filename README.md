@@ -1,6 +1,10 @@
-# CodebaseBrain v1.4.0
+# CodebaseBrain
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 CodebaseBrain helps developers understand an unfamiliar Python repository. It indexes definitions, imports, and statically resolved calls so you can ask how a feature works, inspect its dependencies, and check an answer against cited source lines. The bundled Flask index works immediately from the CLI.
+
+[Docker quick start](#docker-compose) · [Architecture and storage](#architecture-and-storage) · [API documentation](#run-the-api) · [Benchmarks](#phase-10-performance-evaluation) · [Troubleshooting](#troubleshooting)
 
 ## Features
 
@@ -24,11 +28,19 @@ CodebaseBrain helps developers understand an unfamiliar Python repository. It in
 
 ## Screenshots
 
-Captured from the deployed browser frontend using the browser test fixture and the public GNM repository.
+These workspace views were captured from the isolated Compose deployment using the real browser test fixture.
+
+![Indexing job dashboard showing the completed stage, source changes, and cache statistics](docs/screenshots/indexing-dashboard.png)
 
 ![A CodebaseBrain answer with a primary citation and matching Python source](docs/screenshots/cited-answer.png)
 
 ![CodebaseBrain showing the source excerpt and static call edge for the selected symbol](docs/screenshots/dependency-graph.png)
+
+![Impact analysis showing the source location and path of a direct static caller](docs/screenshots/workspace-impact.png)
+
+![An unsupported question with an evidence abstention and its reason](docs/screenshots/workspace-abstention.png)
+
+The following captures show public GNM and a source-change example from earlier deployments.
 
 ![The deployed CodebaseBrain frontend showing a cited answer from the GNM shape package](docs/screenshots/gnm-cited-answer.png)
 
@@ -251,7 +263,12 @@ Vite serves the UI on `http://127.0.0.1:5173` and proxies `/api`, `/health`, and
 
 ### Docker Compose
 
-Install Docker Desktop on Windows or macOS, or Docker Engine with the Compose plugin on Linux. Clone this repository and run the following commands from the project root.
+Install Docker Desktop on Windows or macOS, or Docker Engine with the Compose plugin on Linux. From a terminal, clone the repository and enter its directory.
+
+```sh
+git clone https://github.com/Saranyanalluri/codebasebrain.git
+cd codebasebrain
+```
 
 **Windows (PowerShell)**
 
@@ -272,13 +289,30 @@ docker compose config --quiet
 docker compose up --build --wait
 ```
 
-The UI is at `http://127.0.0.1:5173` and FastAPI is at `http://127.0.0.1:8000`. Set `CODEBASEBRAIN_UI_PORT` or `CODEBASEBRAIN_API_PORT` to use different loopback ports. Set `CODEBASEBRAIN_REPOSITORIES_DIR` to change the read-only source mount.
+Open the [workspace](http://127.0.0.1:5173) or [FastAPI Swagger UI](http://127.0.0.1:8000/docs). Set `CODEBASEBRAIN_UI_PORT` or `CODEBASEBRAIN_API_PORT` if another service uses a default port. Set `CODEBASEBRAIN_REPOSITORIES_DIR` to change the read-only source mount. Run `docker compose stop` to stop the services while retaining database and index volumes.
 
-In the UI, create an account, register a directory under the source mount, and select **Index**. After the job succeeds, ask a question, open **Inspect Graph** on a citation, and use **Save Answer** to keep it in **History & Saved**. For public GitHub registration, leave **Subdirectory** blank to index the entire repository. Changing the repository URL clears the previous subdirectory. For a repository with larger Python files, set `CODEBASEBRAIN_MAX_FILE_BYTES` in `.env` and re-run `docker compose up --wait`.
+1. Create an account, then select **Register**. Use a relative directory under the source mount or a public GitHub URL. For example, enter `https://github.com/pallets/flask` with `src/flask` as the optional subdirectory. Leaving it blank indexes the repository root. Changing the URL clears the previous subdirectory.
+2. Select **Index** and follow the job in **Jobs**. Once it succeeds, ask “How does Flask dispatch an incoming HTTP request?” under **Ask & Citations**. Open **Inspect Graph** to see the source and edges, or **Save Answer** to retain the answer and citations in **History & Saved**.
+3. Open **Symbols & Graph** to search by symbol or file path. After a source change, select **Update index** and open **Impact Analysis** to review changed symbols, caller paths, and unresolved references. A query with too little evidence shows **Evidence unavailable** and the reason.
 
 For host development, use Python 3.12 and Node.js 22. Run `python3.12 -m venv .venv` and `source .venv/bin/activate` on Linux/macOS, or `py -3.12 -m venv .venv` and `.\.venv\Scripts\Activate.ps1` on Windows. Then follow [Run the API](#run-the-api) and [Frontend](#frontend-react-typescript-tailwind-css).
 
+### Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| Compose reports a missing setting | Copy [`.env.example`](.env.example) to `.env` and fill its three blank secrets. Use `docker compose config --quiet` to validate without displaying values. |
+| MySQL is unhealthy | Check `docker compose ps` and `docker compose logs mysql`. Match the configured user and password to the existing volume. For an independent trial use a distinct Compose project name and unused loopback ports. |
+| API or browser is unavailable | Check `docker compose ps` and `docker compose logs api frontend`. Open `/ready` on the configured API port. On the dashboard use **Retry connection** when the API is ready again. |
+| Local path is rejected | Enter a relative directory within `CODEBASEBRAIN_REPOSITORIES_DIR` and check that the container can read it. Symlinks and paths outside the mount are rejected. |
+| Indexing reports an empty source or a limit | Check the registered GitHub subdirectory and the indexing job details. Use a smaller source scope. If a specific Python file exceeds the Compose default, set `CODEBASEBRAIN_MAX_FILE_BYTES` in `.env` and run `docker compose up --wait`. |
+| Sign-in is required after refreshing | Browser sessions use in-memory bearer tokens. Sign in again to recover access to your persisted repository catalog and saved answers. |
+
+Use the Compose app on loopback with trusted users. Accounts isolate catalog records, while users of the same deployment can register readable directories from the shared source mount. Mount only source that those users may index. Keep `.env` local and the signing secret stable across restarts.
+
 ## Verification
+
+v1.5.0 passed **60 backend tests** including six live MySQL tests, a production frontend build, and **five Playwright tests** against an isolated Compose deployment. The authenticated browser journey checks registration, sign-in, source indexing, cited Q&A, saved answers, symbol search, dependency graphs, impact analysis, index updates, and abstention. A separate test covers keyboard navigation and delayed responses at 320 px. See [release notes](https://github.com/Saranyanalluri/codebasebrain/releases/tag/v1.5.0).
 
 The v1.3.0 local verification passed 58 backend tests, including live MySQL, the frontend production build, four Playwright tests, and the live API smoke test. See [the development log](DEVELOPMENT_LOG.md) and [hosted CI](https://github.com/Saranyanalluri/codebasebrain/actions) for verification.
 
@@ -459,8 +493,10 @@ Module-aware analysis follows statically identifiable absolute and relative impo
 
 The scoped performance results leave open how well ranking handles unnamed symbols on full repositories. The Compose deployment is designed for loopback use. Browser sessions stay in memory, and registration is available to clients that can reach the authenticated service. A source can be registered once per deployment.
 
-## Roadmap
+## License
 
-- Improve first-result ranking and expand the answer benchmark across more Python projects.
-- Extend static analysis coverage and surface unresolved relationships in the UI.
-- Evaluate deployment controls for shared or network-facing installations.
+Original CodebaseBrain code and documentation are available under the [MIT License](LICENSE), copyright 2026 CodebaseBrain contributors. Third-party material remains subject to its upstream terms. The bundled Flask index includes the [Flask license notice](data/indexes/FLASK-LICENSE.txt).
+
+## Maintenance
+
+v1.5.0 completes the planned development phases. Maintenance focuses on reproducible bugs, security and dependency updates, and documentation. The [project state](STATE.md) records the verification and known limits.

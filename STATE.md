@@ -1,5 +1,19 @@
 # Project state
 
+## v1.5.0 — Development complete, maintenance mode
+
+All 11 development phases are complete. Maintenance covers correctness fixes, security and dependency updates, and documentation. Phase 11 was developed on `feature/product-polish` from v1.4.0 (`112161d`). The workspace now guards repository, index, and symbol requests against stale responses. It has keyboard-operable navigation, labeled forms, clearer loading and empty states, confirmation and error feedback for deletion, source line numbers, graph and symbol pagination, and mobile layouts. Git ingestion excludes application and MySQL configuration from Git child processes. Retrieval and benchmark artifacts are unchanged.
+
+Fresh-checkout Compose verification used new loopback ports, credentials, and volumes. MySQL, API, and frontend reached healthy status. The deployment and browser checks used the working-tree changes on top of a clean v1.4.0 clone. The live MySQL regression suite used a separate test schema. The main deployment and its data were preserved.
+
+### Final v1.5.0 release checklist
+
+- [x] Run 60 backend tests including six live MySQL tests, build the frontend, and pass five Playwright tests against Compose.
+- [x] Verify the baseline retrieval benchmark, review dependency and secret checks, and document setup, screenshots, and known limitations.
+- [x] Review repository provenance and add the contributors' MIT license. Preserve the bundled Flask notice.
+- [x] Obtain publication approval, review the final changes, and verify the release baseline.
+- Release and hosted checks are recorded on [v1.5.0](https://github.com/Saranyanalluri/codebasebrain/releases/tag/v1.5.0), [main CI](https://github.com/Saranyanalluri/codebasebrain/actions/workflows/tests.yml?query=branch%3Amain), and [tag CI](https://github.com/Saranyanalluri/codebasebrain/actions/workflows/tests.yml?query=branch%3Av1.5.0).
+
 ## v1.4.0 — Phase 10 benchmarking and performance optimization
 
 `feature/performance-optimization` starts at `v1.3.0` (`ef3e2a1`). The [release-tag CI](https://github.com/Saranyanalluri/codebasebrain/actions/runs/50741331838) passed before Phase 10 began. The lexical reranker restores the original three-repository MRR@5 from 0.833 to 0.889 with 9/9 Recall@5 and answer checks. The 60-question held-out set tied the symbol-aware baseline at 1.0000 MRR@5 and 30/30 Recall@5 with identical evidence scores. The broader benchmark covers 100 source-reviewed questions in five repositories. Expanded impact matched 32/33 expected callers with zero extras.

@@ -589,6 +589,21 @@ class ApiTests(unittest.TestCase):
             self.assertTrue(any(edge["type"] == "CALLS" and "gnm/shape/model.py" in edge["target"]
                                 for edge in graph["edges"]))
 
+    def test_git_child_does_not_inherit_application_secrets(self):
+        budget = JobBudget(self.settings(), self.root, Event(), time.monotonic() + 10)
+        with patch("app.api.ingestion.shutil.which", return_value="git"), patch.dict(os.environ, {
+            "CODEBASEBRAIN_AUTH_SECRET": "test-only",
+            "CODEBASEBRAIN_DATABASE_URL": "test-only",
+            "MYSQL_ROOT_PASSWORD": "test-only",
+            "GIT_TRACE": "test-only",
+            "HTTPS_PROXY": "http://localhost:1234",
+        }):
+            command, env = Ingestion.git_context(budget)
+        self.assertFalse({"CODEBASEBRAIN_AUTH_SECRET", "CODEBASEBRAIN_DATABASE_URL", "MYSQL_ROOT_PASSWORD", "GIT_TRACE"} & env.keys())
+        self.assertEqual(env["HTTPS_PROXY"], "http://localhost:1234")
+        self.assertEqual(env["GIT_TERMINAL_PROMPT"], "0")
+        self.assertIn("http.followRedirects=false", command)
+
     def test_running_subprocess_obeys_job_deadline(self):
         budget = JobBudget(self.settings(), self.root, Event(), time.monotonic() + 1)
         started = time.monotonic()

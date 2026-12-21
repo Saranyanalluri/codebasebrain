@@ -1,5 +1,18 @@
 # Development log
 
+## 2026-12-21 — v1.5.0 final development release
+
+- Completed all 11 development phases. CodebaseBrain enters maintenance mode for corrections, security and dependency updates, and documentation.
+- Reviewed the Phase 11 diff, provenance, and deployment evidence against `v1.4.0` (`112161d`). Added the contributors' MIT license and README badge. Preserved the upstream Flask notice and bundled index artifacts.
+- Reused 60 passing backend tests including six live MySQL tests, five Playwright tests against isolated Compose, the production frontend build, and the verified Phase 11 captures. The final release record and hosted checks are linked from [STATE.md](STATE.md#v150--development-complete-maintenance-mode).
+
+## 2026-12-21 — Phase 11 product polish
+
+- Reviewed the sign-in and repository workspace controls across onboarding, Q&A, source and graph inspection, impact, jobs, and history. Repository switches now discard late responses from the old context. Job polling uses a single in-flight request and refreshes the active snapshot. Forms have explicit labels and bounds, graph and symbol results can be paged, citations display source line numbers, and destructive actions require confirmation and report failures.
+- Tested keyboard repository selection, error recovery, and no horizontal overflow at 320 px. Ran the authenticated browser journey with registration and sign-in, local ingestion, cited answers, saved answers and query history, symbol search, a scoped dependency graph, impact paths, incremental indexing, full rebuild, partial answers, and abstention. Captured the README screenshots from the deployed UI.
+- Reviewed authentication, ownership, source path and archive checks, job limits, and local secret handling. Git child processes now exclude `CODEBASEBRAIN_` and `MYSQL_` environment settings. Added a regression test for this boundary. The secret scan found no matches across 136 tracked and unignored paths, the staged diff, and 292 reachable history blobs. npm reported zero advisories. PyPI reported zero active findings across 58 installed backend and optional model versions and all 28 package versions in the freshly built API image.
+- Verified a fresh local clone with the Phase 11 worktree overlaid, three healthy Compose services, separate credentials and test schema, 60 passing backend tests including live MySQL, five passing Playwright checks, a production build, and the original lexical benchmark (9/9 Recall@5, 0.889 MRR@5, and 9/9 answer checks in each format). The isolated stack was stopped with its volumes retained. No schema changes, new dependencies, or hosted publication.
+
 ## 2026-12-21 — v1.4.0 release preparation
 
 - Confirmed v1.3.0 was published and its hosted tag check passed at `ef3e2a1`. Rebuilt the pinned Flask source locally and replayed the five-query hybrid comparison. Both formats reached 5/5 Recall@5. URL registration was fourth in the rebuild and third in the bundle, leaving MRR at 0.6500 versus 0.6667.

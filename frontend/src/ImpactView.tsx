@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { ApiError, api } from "./api";
 import type { GraphNode, ImpactChanges, ImpactResult, ImpactTarget, SymbolItem } from "./types";
 
-const field = "rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm";
+const field = "max-w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm";
 const button = "rounded bg-slate-800 px-3 py-2 text-sm hover:bg-slate-700 disabled:opacity-50";
 const classifications = {
   direct_caller: "Direct caller",
@@ -33,6 +33,7 @@ export function ImpactView({ repositoryId, indexJobId }: { repositoryId: string;
   const [offset, setOffset] = useState(0);
   const [changes, setChanges] = useState<ImpactChanges | null>(null);
   const [loadingChanges, setLoadingChanges] = useState(true);
+  const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState("");
   const [symbols, setSymbols] = useState<SymbolItem[]>([]);
   const [searching, setSearching] = useState(false);
@@ -48,6 +49,7 @@ export function ImpactView({ repositoryId, indexJobId }: { repositoryId: string;
   useEffect(() => {
     if (mode !== "changes") return;
     let active = true;
+    setChanges(null);
     setLoadingChanges(true);
     setError("");
     api.impactChanges(repositoryId, indexJobId, offset)
@@ -55,10 +57,11 @@ export function ImpactView({ repositoryId, indexJobId }: { repositoryId: string;
       .catch((err) => { if (active) setError(errorMessage(err)); })
       .finally(() => { if (active) setLoadingChanges(false); });
     return () => { active = false; };
-  }, [repositoryId, indexJobId, mode, offset]);
+  }, [repositoryId, indexJobId, mode, offset, attempt]);
 
   async function search(event: FormEvent) {
     event.preventDefault();
+    if (searching || analyzing) return;
     setSearching(true);
     setError("");
     try {
@@ -74,7 +77,7 @@ export function ImpactView({ repositoryId, indexJobId }: { repositoryId: string;
 
   async function analyze(event: FormEvent) {
     event.preventDefault();
-    if (!selection) return;
+    if (!selection || analyzing) return;
     setAnalyzing(true);
     setResult(null);
     setError("");
@@ -94,6 +97,7 @@ export function ImpactView({ repositoryId, indexJobId }: { repositoryId: string;
 
   return (
     <section className="max-w-5xl space-y-5">
+      <h2 className="text-base font-semibold">Code change impact</h2>
       <div className="flex flex-wrap gap-2">
         {([['changes', 'Latest changes'], ['symbol', 'Find a symbol']] as const).map(([key, label]) => (
           <button key={key} type="button" disabled={analyzing} aria-pressed={mode === key}
@@ -116,7 +120,8 @@ export function ImpactView({ repositoryId, indexJobId }: { repositoryId: string;
                     const symbol = change.after || change.before;
                     if (!symbol) return null;
                     return <li key={change.id}>
-                      <button type="button" className={`${button} text-left`} disabled={analyzing}
+                      <button type="button" className={`${button} text-left break-all aria-pressed:ring-1 aria-pressed:ring-indigo-400`} disabled={analyzing}
+                        aria-pressed={selection !== null && "change_id" in selection.target && selection.target.change_id === change.id}
                         onClick={() => select({ change_id: change.id }, name(symbol))}>
                         <span className="capitalize text-indigo-300">{change.kind}</span> {name(symbol)} · {symbol.file}:{symbol.line}
                         {change.kind === "renamed" && change.before && ` · previous ${name(change.before)} (${change.before.file})`}
@@ -124,13 +129,14 @@ export function ImpactView({ repositoryId, indexJobId }: { repositoryId: string;
                     </li>;
                   })}
                 </ul>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <button type="button" className={button} disabled={offset === 0 || analyzing} onClick={() => setOffset(offset - 20)}>Previous changes</button>
                   <button type="button" className={button} disabled={offset + 20 >= changes.total || analyzing} onClick={() => setOffset(offset + 20)}>Next changes</button>
                 </div>
               </>
             )
           )}
+          {!loadingChanges && !changes && error && <button type="button" className={button} onClick={() => setAttempt((value) => value + 1)}>Retry loading changes</button>}
         </div>
       ) : (
         <div className="space-y-2">
@@ -140,10 +146,11 @@ export function ImpactView({ repositoryId, indexJobId }: { repositoryId: string;
             </label>
             <button className={button} disabled={searching || analyzing}>{searching ? "Searching…" : "Search symbols"}</button>
           </form>
-          {searched && symbols.length === 0 && <p className="text-sm text-slate-400">No symbols found.</p>}
+          {!searching && searched && symbols.length === 0 && <p role="status" className="text-sm text-slate-400">No symbols found.</p>}
           <ul className="space-y-1">
             {symbols.map((symbol) => <li key={symbol.document_id}>
-              <button type="button" className={`${button} text-left`} disabled={analyzing}
+              <button type="button" className={`${button} text-left break-all aria-pressed:ring-1 aria-pressed:ring-indigo-400`} disabled={analyzing}
+                aria-pressed={selection !== null && "symbol_id" in selection.target && selection.target.symbol_id === symbol.symbol_id}
                 onClick={() => symbol.symbol_id && select({ symbol_id: symbol.symbol_id }, name(symbol))}>
                 {name(symbol)} · {symbol.file}:{symbol.line}
               </button>
@@ -153,15 +160,15 @@ export function ImpactView({ repositoryId, indexJobId }: { repositoryId: string;
       )}
       <form onSubmit={analyze} className="flex flex-wrap items-end gap-3">
         <label className="flex flex-col gap-1 text-sm">Dependencies
-          <select className={field} value={relation} onChange={(event) => setRelation(event.target.value === "callers" ? "callers" : "all")}>
+          <select className={field} disabled={analyzing} value={relation} onChange={(event) => setRelation(event.target.value === "callers" ? "callers" : "all")}>
             <option value="all">All reverse dependencies</option><option value="callers">Callers only</option>
           </select>
         </label>
         <label className="flex flex-col gap-1 text-sm">Depth
-          <input className={`${field} w-20`} type="number" required min={1} max={10} value={depth} onChange={(event) => setDepth(event.target.valueAsNumber || 0)} />
+          <input className={`${field} w-20`} type="number" required disabled={analyzing} min={1} max={10} value={depth} onChange={(event) => setDepth(event.target.valueAsNumber || 0)} />
         </label>
         <label className="flex flex-col gap-1 text-sm">Result limit
-          <input className={`${field} w-20`} type="number" required min={1} max={100} value={limit} onChange={(event) => setLimit(event.target.valueAsNumber || 0)} />
+          <input className={`${field} w-20`} type="number" required disabled={analyzing} min={1} max={100} value={limit} onChange={(event) => setLimit(event.target.valueAsNumber || 0)} />
         </label>
         <button className={`${button} bg-indigo-700`} disabled={!selection || analyzing}>{analyzing ? "Analyzing…" : "Analyze impact"}</button>
       </form>

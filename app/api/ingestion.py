@@ -302,7 +302,7 @@ class Ingestion:
             raise ApiProblem(503, "git_missing", "Git is required for GitHub ingestion.")
         env = {
             key: value for key, value in os.environ.items()
-            if not key.upper().startswith(("GIT_", "SSH_"))
+            if not key.upper().startswith(("GIT_", "SSH_", "CODEBASEBRAIN_", "MYSQL_"))
         }
         env.update({
             "GIT_CONFIG_NOSYSTEM": "1",
